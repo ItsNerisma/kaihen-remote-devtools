@@ -4,9 +4,6 @@
 
 **Minimal devtools to ease the development on Switch 2**
 
-[![Release](https://img.shields.io/github/v/release/ItsNerisma/kaihen-devtools?style=flat-square)](https://github.com/ItsNerisma/kaihen-devtools/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-
 [Install](#install) · [Everyday use](#everyday-use) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source)
 
 </div>
