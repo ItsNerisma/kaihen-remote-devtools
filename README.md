@@ -8,13 +8,7 @@
 
 </div>
 
-Send a new build to the console, restart the plugin, grab its log. The SD card stays in the console:
-
-```sh
-khtools upload my-plugin.nso /kaihen/plugins/my-plugin/ --overwrite
-khtools restart my-plugin
-khtools download /switch/my-plugin/logs/2026-12-27.log
-```
+Update and restart your plugins, take screenshots and transfer files, all from your PC's terminal.
 
 There are two parts to install: a kaiHEN plugin that runs on the console, and `khtools`, the command that talks to it over your local network.
 
