@@ -23,7 +23,7 @@ There are two parts to install: a kaiHEN plugin that runs on the console, and `k
 
 ## Install
 
-You need Node.js 22 or later on the PC, and a kaiHEN build newer than `20261201.1` on the console. That release cannot list, start or stop plugins. Until a newer one is out, build kaiHEN from its `main` branch.
+You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The best choice is the latest [main](https://github.com/ouncebrew/kaihen), and the minimum is commit [4ca9fe7](https://github.com/ouncebrew/kaihen/commit/4ca9fe75f0c78b7e466dde5873c30b976a9fd130) (the `20261201.1` release is too old).
 
 > [!WARNING]
 > The plugin listens on port 8888 without a password. Anyone on your network can control it, so only use it on a network you trust.
@@ -35,6 +35,8 @@ You need Node.js 22 or later on the PC, and a kaiHEN build newer than `20261201.
    ```sh
    npm install -g https://github.com/ItsNerisma/kaihen-devtools/releases/download/v0.1.0/kaihen-devtools-0.1.0.tgz
    ```
+
+   You can now run `khtools` from any folder.
 
 3. Save your console's IP address:
 
@@ -65,7 +67,7 @@ khtools restart my-plugin
 
 End the SD path with `/` to keep the file's name. Missing folders are created for you, and if the transfer is cut, the previous file stays in place.
 
-`stop` and `restart` give your plugin time to clean up only if it accepts kaiHEN's exit requests. Otherwise kaiHEN ends it at once.
+If your plugin does not handle kaiHEN's exit requests, `stop` and `restart` end it at once.
 
 ### Take a screenshot
 
@@ -75,11 +77,11 @@ khtools screenshot
 
 You get a 1080p JPEG in the current folder, from a game or from the HOME menu.
 
-The HOME menu needs a detour: the plugin simulates a press of the Capture button, sends you the photo, then deletes it from the Album. If the transfer fails, the photo stays in the Album. Game screenshots never go through it.
+On the HOME menu, the photo goes through the console's Album, then is deleted once sent. If the transfer fails, it stays there.
 
 ### Remove a plugin
 
-`delete` takes one file or one empty folder at a time, does not ask for confirmation, and does not stop a running plugin. So end the plugin first, then delete its files. The `.nsp` is written by kaiHEN next to your NSO.
+End the plugin first, then delete its files one by one, without confirmation. The `.nsp` file is created by kaiHEN.
 
 ```sh
 khtools kill my-plugin
@@ -90,14 +92,14 @@ khtools delete /kaihen/plugins/my-plugin
 
 ### Update kaihen-devtools itself
 
-It cannot stop itself, but it can restart itself on a new build:
+Send the new build, then restart it:
 
 ```sh
 khtools upload kaihen-devtools.nso /kaihen/plugins/kaihen-devtools/ --overwrite
 khtools restart kaihen-devtools
 ```
 
-kaiHEN refuses an incomplete NSO and keeps the old one running. It cannot tell that a complete build will crash. If that happens, put a working NSO back on the SD card from the PC.
+If the new build crashes, put a working NSO back on the SD card from your PC.
 
 ## Commands
 
@@ -140,11 +142,11 @@ The console handles one command at a time, so a long transfer delays the others.
 
 **`khtools` cannot reach the console.** Check the address, and that the plugin is running. If the console just woke up, give it up to 30 seconds.
 
-**Something else went wrong.** Look at the plugin's own log on the SD card, in `/switch/kaihen-devtools/logs/`. There is one file per day, in UTC.
+**Something else went wrong.** Look at the plugin's own log on the SD card, in `/switch/kaihen-devtools/logs/`.
 
 ## Build from source
 
-You need devkitPro with devkitA64, `elf2nso` and libounce. You also need a libkaihen newer than the `20261201.1` package: until one is published, build it from kaiHEN's `main` branch.
+You need devkitPro with devkitA64, `elf2nso` and libounce, plus libkaihen built from kaiHEN's `main` branch.
 
 ```sh
 make
