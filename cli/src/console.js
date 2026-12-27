@@ -13,6 +13,8 @@ const TIMEOUT_MS = Object.freeze({
   transfer: 30_000,
   /** Longer than ACTION_DEADLINE_MS in src/actions.c, so that the plugin answers first. */
   action: 50_000,
+  /** The console answers only once the whole folder is gone. */
+  recursiveDelete: 300_000,
 });
 
 function requestUrl(address, path, parameters) {
@@ -166,13 +168,13 @@ export function uploadFile(address, sdPath, body, { overwrite }) {
   }, readJson);
 }
 
-/** Removes a file or an empty folder. */
-export function deleteFile(address, sdPath) {
+/** Removes a file or an empty folder, or with `recursive` a folder and everything in it. */
+export function deleteFile(address, sdPath, { recursive }) {
   return send(address, {
     method: 'DELETE',
     path: '/api/v1/files',
-    parameters: { path: sdPath },
-    timeout: TIMEOUT_MS.query,
+    parameters: { path: sdPath, ...(recursive && { recursive: 1 }) },
+    timeout: recursive ? TIMEOUT_MS.recursiveDelete : TIMEOUT_MS.query,
   }, readJson);
 }
 

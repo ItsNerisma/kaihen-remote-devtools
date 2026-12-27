@@ -38,8 +38,9 @@ void platformSdClose(void);
 FileResult platformFindEntry(const char* path, bool* out_is_directory);
 FileResult platformMakeDirectory(const char* path);
 FileResult platformDeleteFile(const char* path);
-/* Fails with FileResult_NotEmpty unless the folder is empty. */
-FileResult platformDeleteFolder(const char* path);
+/* Without recursive, fails with FileResult_NotEmpty unless the folder is empty.
+ * With it, a failure can leave part of the content deleted. */
+FileResult platformDeleteFolder(const char* path, bool recursive);
 /* Fails when the target exists. */
 FileResult platformRenameFile(const char* from, const char* to);
 

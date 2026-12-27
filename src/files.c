@@ -313,6 +313,10 @@ void filesUpload(Connection* connection, const HttpRequest* request) {
 
 void filesDelete(Connection* connection, const HttpRequest* request) {
     char path[PLATFORM_PATH_SIZE];
+    char recursive_text[2];
+    const bool recursive = httpQueryGet(request->query, "recursive", recursive_text,
+                                        sizeof(recursive_text)) &&
+                           recursive_text[0] == '1';
     if (!openRequestedPath(connection, request, path)) {
         return;
     }
@@ -323,7 +327,10 @@ void filesDelete(Connection* connection, const HttpRequest* request) {
                             "This path cannot be changed.");
     } else {
         if (result == FileResult_Ok) {
-            result = is_directory ? platformDeleteFolder(path) : platformDeleteFile(path);
+            result = is_directory ? platformDeleteFolder(path, recursive)
+                                  : platformDeleteFile(path);
+            // Deleting a large folder may have used up the request's time.
+            connectionExtendDeadline(connection, IDLE_DEADLINE_MS);
         }
         if (result == FileResult_Ok) {
             logLine("files: deleted %s", path);
@@ -331,7 +338,10 @@ void filesDelete(Connection* connection, const HttpRequest* request) {
             connectionSendJson(connection, "200 OK", body, sizeof(body) - 1);
         } else if (result == FileResult_NotEmpty) {
             connectionSendError(connection, "409 Conflict", "folder_not_empty",
-                                "This folder is not empty. Delete its files first.");
+                                "This folder is not empty. Use --recursive to delete everything in it.");
+        } else if (is_directory && recursive) {
+            connectionSendError(connection, "500 Internal Server Error", "delete_incomplete",
+                                "The folder could not be fully deleted. Some of its files may be gone.");
         } else {
             sendFileError(connection, result, "deleting");
         }

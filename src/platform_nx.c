@@ -291,9 +291,11 @@ FileResult platformDeleteFile(const char* path) {
     return fileResult("delete", rc);
 }
 
-FileResult platformDeleteFolder(const char* path) {
+FileResult platformDeleteFolder(const char* path, bool recursive) {
     char buffer[FS_MAX_PATH];
-    Result rc = fsFsDeleteDirectory(&g_sd, paddedPath(buffer, path));
+    paddedPath(buffer, path);
+    Result rc = recursive ? fsFsDeleteDirectoryRecursively(&g_sd, buffer)
+                          : fsFsDeleteDirectory(&g_sd, buffer);
     if (R_SUCCEEDED(rc)) {
         rc = fsFsCommit(&g_sd);
     }

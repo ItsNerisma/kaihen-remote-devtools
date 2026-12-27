@@ -34,6 +34,7 @@ Setup:
 
 Options:
   --overwrite                  Let upload, download or screenshot replace an existing file
+  -r, --recursive              Let delete remove a folder and everything in it
   --console <host[:port]>      Use this console once, instead of KAIHEN_CONSOLE or the saved address
   --json                       Write the result as JSON on standard output
   -h, --help                   Show this help
@@ -171,11 +172,11 @@ async function download(args, options, io) {
 }
 
 async function remove(args, options, io) {
-  if (args.length !== 1) throw usageError('Expected "delete <sd-path>".');
+  if (args.length !== 1) throw usageError('Expected "delete <sd-path> [--recursive]".');
   // "/folder/" names the same folder as "/folder".
   const sdPath = args[0].replace(/(?<=.)\/$/, '');
   const address = await resolveAddress(io.env, options.console);
-  await deleteFile(address, sdPath);
+  await deleteFile(address, sdPath, options);
   return report(io, options, { path: sdPath }, `Deleted ${sdPath}`);
 }
 
@@ -223,6 +224,7 @@ async function dispatch(argv, io) {
         console: { type: 'string' },
         json: { type: 'boolean' },
         overwrite: { type: 'boolean', default: false },
+        recursive: { type: 'boolean', short: 'r', default: false },
         help: { type: 'boolean', short: 'h' },
       },
     });

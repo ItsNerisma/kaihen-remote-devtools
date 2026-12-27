@@ -88,13 +88,11 @@ End the SD path with `/` to keep the file's name. Missing folders are created fo
 
 ### Remove a plugin
 
-End the plugin first, then delete its files one by one, without confirmation. The `.nsp` file is created by kaiHEN.
+End the plugin first, then delete its folder and everything in it. There is no confirmation, so check the path:
 
 ```sh
 khtools kill my-plugin
-khtools delete /kaihen/plugins/my-plugin/my-plugin.nso
-khtools delete /kaihen/plugins/my-plugin/my-plugin.nsp
-khtools delete /kaihen/plugins/my-plugin
+khtools delete /kaihen/plugins/my-plugin --recursive
 ```
 
 ### Update kaihen-remote-devtools itself
@@ -119,7 +117,7 @@ If the new build crashes, put a working NSO back on the SD card from your PC.
 | `kill <name>` | Ends a plugin at once, with no cleanup |
 | `upload <file> <sd-path>` | Copies a file to the SD card |
 | `download <sd-path> [dest]` | Copies a file from the SD card |
-| `delete <sd-path>` | Deletes a file or an empty folder |
+| `delete <sd-path>` | Deletes a file or an empty folder. Add `--recursive` for a full one |
 | `screenshot [dest]` | Saves the console's screen as a JPEG |
 | `config address <host>` | Saves the console's address |
 
@@ -128,6 +126,7 @@ Without `[dest]`, files land in the current folder. `upload` and `delete` refuse
 | Option | What it does |
 | --- | --- |
 | `--overwrite` | Replaces the file if it already exists |
+| `--recursive`, `-r` | Makes `delete` remove a folder and everything in it |
 | `--console <host[:port]>` | Uses another console for this command |
 | `--json` | Prints the result as JSON |
 | `--help` | Shows the full help |

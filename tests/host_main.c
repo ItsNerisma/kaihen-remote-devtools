@@ -4,6 +4,7 @@
  * "overlay" active. SIGTERM plays the part of kaiHEN's exit request. */
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,9 +214,25 @@ FileResult platformDeleteFile(const char* path) {
     return lastResult(unlink(hostPath(buffer, path)) == 0);
 }
 
-FileResult platformDeleteFolder(const char* path) {
+static int removeEntry(const char* path, const struct stat* info, int type, struct FTW* position) {
+    (void)info;
+    (void)type;
+    (void)position;
+    // Simulates a file that another program has open.
+    if (strstr(path, "locked") != NULL) {
+        errno = EBUSY;
+        return -1;
+    }
+    return remove(path);
+}
+
+FileResult platformDeleteFolder(const char* path, bool recursive) {
     char buffer[4096];
-    if (rmdir(hostPath(buffer, path)) == 0) {
+    hostPath(buffer, path);
+    if (recursive) {
+        return lastResult(nftw(buffer, removeEntry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+    }
+    if (rmdir(buffer) == 0) {
         return FileResult_Ok;
     }
     return errno == ENOTEMPTY ? FileResult_NotEmpty : lastResult(false);

@@ -360,6 +360,29 @@ test('delete removes one file or empty folder, and nothing else', options, async
   assert.match(await exchange(port, 'DELETE /api/v1/files?path=/Nintendo/x HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 403 /);
 });
 
+test('delete --recursive removes a folder and everything in it', options, async (t) => {
+  const { port, sd } = await startServer(t);
+  put(sd, 'plugins/echo/echo.nso', 'x');
+  put(sd, 'plugins/echo/flags/manual.flag', '');
+  put(sd, 'plugins/other/other.nso', 'x');
+  put(sd, 'busy/locked.nso', 'x');
+  put(sd, 'Nintendo/x', 'x');
+  const code = async (...args) => (await run(port, ['delete', ...args])).body.error?.code;
+
+  assert.equal(await code('/plugins/echo'), 'folder_not_empty');
+  assert.ok(existsSync(join(sd, 'plugins/echo/flags/manual.flag')));
+  assert.equal(await code('/plugins/echo/', '--recursive'), undefined);
+  assert.deepEqual(readdirSync(join(sd, 'plugins')), ['other']);
+  assert.equal(await code('/plugins/other/other.nso', '-r'), undefined);
+  assert.equal(await code('/plugins/echo', '-r'), 'file_not_found');
+  assert.equal(await code('/busy', '-r'), 'delete_incomplete');
+  for (const path of ['/Nintendo', '/nintendo/', '/Nintendo/x']) {
+    assert.equal(await code(path, '-r'), 'forbidden_path');
+  }
+  assert.equal(await code('/', '-r'), 'invalid_path');
+  assert.ok(existsSync(join(sd, 'Nintendo/x')));
+});
+
 test('restarting itself succeeds once the new process answers', options, async (t) => {
   const { port } = await startServer(t);
   const { code, body } = await run(port, ['restart', 'kaihen-remote-devtools']);
