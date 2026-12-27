@@ -56,9 +56,15 @@ khtools upload my-plugin.nso /kaihen/plugins/my-plugin/ --overwrite
 khtools restart my-plugin
 ```
 
-End the SD path with `/` to keep the file's name. Missing folders are created for you, and if the transfer is cut, the previous file stays in place.
+If your plugin does not handle kaiHEN's exit requests, `restart` ends it at once.
 
-If your plugin does not handle kaiHEN's exit requests, `stop` and `restart` end it at once.
+### Download a log
+
+```sh
+khtools download /switch/my-plugin/logs/2026-12-27.log
+```
+
+The file lands in the current folder.
 
 ### Take a screenshot
 
@@ -69,6 +75,16 @@ khtools screenshot
 You get a 1080p JPEG in the current folder, from a game or from the HOME menu.
 
 On the HOME menu, the photo goes through the console's Album, then is deleted once sent. If the transfer fails, it stays there.
+
+### Copy any other file
+
+`upload` and `download` work with any file on the SD card, not just plugins and logs:
+
+```sh
+khtools upload config.ini /switch/my-app/
+```
+
+End the SD path with `/` to keep the file's name. Missing folders are created for you, and if the transfer is cut, the previous file stays in place.
 
 ### Remove a plugin
 
