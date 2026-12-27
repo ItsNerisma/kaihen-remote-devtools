@@ -2,7 +2,7 @@
 
 # kaiHEN-devtools
 
-**Minimal devtools to ease the development on Switch 2**
+**Minimal remote devtools to ease the development on Switch 2**
 
 [Install](#install) · [Everyday use](#everyday-use) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source)
 
