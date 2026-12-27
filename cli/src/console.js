@@ -41,7 +41,7 @@ function connectionError(host, error, { connected, mayHaveActed }) {
   }
   return new CliError(
     'console_unreachable',
-    `Cannot reach ${host} (${error.code ?? error.message}). Check the address and that the kaihen-devtools plugin is running.`,
+    `Cannot reach ${host} (${error.code ?? error.message}). Check the address and that the kaihen-remote-devtools plugin is running.`,
   );
 }
 
@@ -59,7 +59,7 @@ async function errorFromResponse(host, response) {
     // Not JSON: something other than the plugin answered.
   }
   if (typeof error?.code !== 'string') {
-    return new CliError('invalid_response', `${host} did not answer as kaihen-devtools (HTTP ${response.statusCode}).`);
+    return new CliError('invalid_response', `${host} did not answer as kaihen-remote-devtools (HTTP ${response.statusCode}).`);
   }
   const exitCode = error.code === 'unknown_result' ? ExitCode.incomplete : ExitCode.failure;
   return new CliError(error.code, String(error.message), exitCode);
@@ -72,7 +72,7 @@ async function errorFromResponse(host, response) {
  */
 async function send(address, { method, path, parameters = {}, body, timeout }, read) {
   const url = requestUrl(address, path, parameters);
-  const headers = { 'X-Kaihen-Devtools': '1', 'Content-Length': body?.size ?? 0 };
+  const headers = { 'X-Kaihen-Remote-Devtools': '1', 'Content-Length': body?.size ?? 0 };
   // Lets the console refuse an upload before any of its content is sent.
   if (body) headers.Expect = '100-continue';
   const request = httpRequest(url, { method, headers, agent: false });
@@ -115,7 +115,7 @@ async function readJson(response, host) {
     return JSON.parse(await readAll(response));
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    throw new CliError('invalid_response', `${host} did not answer as kaihen-devtools (HTTP 200).`);
+    throw new CliError('invalid_response', `${host} did not answer as kaihen-remote-devtools (HTTP 200).`);
   }
 }
 

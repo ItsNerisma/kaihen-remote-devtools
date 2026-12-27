@@ -1,13 +1,13 @@
 {
-  "name": "kaihen-devtools",
+  "name": "kaihen-remote-devtools",
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
   "description": "Manage kaiHEN plugins on a Switch 2 from a terminal",
   "type": "module",
   "bin": {
-    "kaihen-devtools": "bin/kaihen-devtools.js",
-    "khtools": "bin/kaihen-devtools.js"
+    "kaihen-remote-devtools": "bin/kaihen-remote-devtools.js",
+    "khtools": "bin/kaihen-remote-devtools.js"
   },
   "files": [
     "bin",

@@ -16,7 +16,7 @@ CFLAGS := $(SWITCH2_CPU) -mtp=soft -fPIE -O2 -Wall -Wextra -Werror \
 
 # HEN needs the folder and the NSO to share this name. The logger also reads it
 # from the binary: logs go to /switch/$(NAME)/logs/.
-NAME := kaihen-devtools
+NAME := kaihen-remote-devtools
 SHARED_SOURCES := src/server.c src/connection.c src/http.c src/inventory.c src/files.c \
                   src/actions.c src/sw2log.c
 SOURCES := src/main.c src/platform_nx.c $(SHARED_SOURCES)

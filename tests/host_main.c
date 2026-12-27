@@ -54,7 +54,7 @@ typedef struct {
 /* The name says how the plugin answers an action. */
 static FakePlugin g_plugins[] = {
     {"Overlay", PluginState_Active, UINT64_MAX},
-    {"kaihen-devtools", PluginState_Active, OWN_PROCESS_ID},
+    {"kaihen-remote-devtools", PluginState_Active, OWN_PROCESS_ID},
     {"stopped", PluginState_Stopped, 0},
     {"stuck", PluginState_Active, 110},
     {"crashes", PluginState_Stopped, 0},
@@ -135,7 +135,7 @@ bool platformIsOwnProcess(uint64_t process_id) {
 
 ActionResult platformBeginAction(const char* name, PluginAction action) {
     /* kaiHEN asks a plugin that restarts itself to exit at once. */
-    if (action == PluginAction_Restart && pluginNamesEqual(name, "kaihen-devtools")) {
+    if (action == PluginAction_Restart && pluginNamesEqual(name, "kaihen-remote-devtools")) {
         g_restarting = 1;
         g_exit = 1;
     }

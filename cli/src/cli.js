@@ -9,7 +9,7 @@ import { mergeInventory } from './inventory.js';
 import { openForUpload, saveFile, screenshotName, sdDestination } from './local-files.js';
 
 const HELP = `Usage: khtools <command> [options]
-       kaihen-devtools <command> [options]
+       kaihen-remote-devtools <command> [options]
 
 Plugins:
   list                         Show plugins, whether they are on the SD card, their state and PID
@@ -42,10 +42,10 @@ Exit codes:
   0 success, or already in the requested state   1 failure
   2 incorrect usage                              3 incomplete or unknown result
 
-An upload never starts or restarts a plugin. kaihen-devtools cannot stop itself, but
-"restart kaihen-devtools" loads its new NSO.
+An upload never starts or restarts a plugin. kaihen-remote-devtools cannot stop itself, but
+"restart kaihen-remote-devtools" loads its new NSO.
 
-The console needs the kaihen-devtools plugin. It listens on port 8888, without
+The console needs the kaihen-remote-devtools plugin. It listens on port 8888, without
 authentication: anyone on the local network can use it.
 `;
 

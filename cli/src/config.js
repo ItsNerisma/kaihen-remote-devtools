@@ -6,7 +6,7 @@ import { CliError, usageError } from './errors.js';
 
 function configPath(env) {
   const root = env.XDG_CONFIG_HOME || join(env.HOME || homedir(), '.config');
-  return join(root, 'kaihen-devtools', 'config.json');
+  return join(root, 'kaihen-remote-devtools', 'config.json');
 }
 
 /** Accepts a host name, IPv4 address or bracketed IPv6 address, with an optional port. */
@@ -59,7 +59,7 @@ export async function resolveAddress(env, option) {
   const address = option ?? (env.KAIHEN_CONSOLE || (await readSavedAddress(env)));
   if (address === null) {
     throw usageError(
-      'No console address. Use --console <host>, KAIHEN_CONSOLE, or "kaihen-devtools config address <host>".',
+      'No console address. Use --console <host>, KAIHEN_CONSOLE, or "kaihen-remote-devtools config address <host>".',
     );
   }
   return parseAddress(String(address));

@@ -149,7 +149,7 @@ static void dispatch(Connection* connection, const HttpRequest* request) {
          * never gives. */
         if (strcmp(route->method, "GET") != 0 && !request->from_cli) {
             connectionSendError(connection, "403 Forbidden", "invalid_request",
-                                "The X-Kaihen-Devtools header is missing.");
+                                "The X-Kaihen-Remote-Devtools header is missing.");
             return;
         }
         route->handle(connection, request);

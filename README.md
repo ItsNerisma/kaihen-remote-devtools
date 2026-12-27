@@ -1,6 +1,6 @@
 <div align="center">
 
-# kaiHEN-devtools
+# kaiHEN-remote-devtools
 
 **Minimal remote devtools to ease the development on Switch 2**
 
@@ -19,12 +19,12 @@ You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The 
 > [!WARNING]
 > The plugin listens on port 8888 without a password. Anyone on your network can control it, so only use it on a network you trust.
 
-1. Download `kaihen-devtools.nso` from the [latest release](https://github.com/ItsNerisma/kaihen-devtools/releases/latest) and put it in `/kaihen/plugins/kaihen-devtools/` on the SD card. Restart the console.
+1. Download `kaihen-remote-devtools.nso` from the [latest release](https://github.com/ItsNerisma/kaihen-remote-devtools/releases/latest) and put it in `/kaihen/plugins/kaihen-remote-devtools/` on the SD card. Restart the console.
 
 2. Install `khtools` on the PC:
 
    ```sh
-   npm install -g https://github.com/ItsNerisma/kaihen-devtools/releases/download/v0.1.0/kaihen-devtools-0.1.0.tgz
+   npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.1.0/kaihen-remote-devtools-0.1.0.tgz
    ```
 
    You can now run `khtools` from any folder.
@@ -42,9 +42,9 @@ You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The 
    ```
 
    ```text
-   NAME             ON SD  STATE    PID
-   kaihen-devtools  yes    active   218
-   my-plugin        yes    stopped  -
+   NAME                    ON SD  STATE    PID
+   kaihen-remote-devtools  yes    active   218
+   my-plugin               yes    stopped  -
    ```
 
 ## Everyday use
@@ -81,13 +81,13 @@ khtools delete /kaihen/plugins/my-plugin/my-plugin.nsp
 khtools delete /kaihen/plugins/my-plugin
 ```
 
-### Update kaihen-devtools itself
+### Update kaihen-remote-devtools itself
 
 Send the new build, then restart it:
 
 ```sh
-khtools upload kaihen-devtools.nso /kaihen/plugins/kaihen-devtools/ --overwrite
-khtools restart kaihen-devtools
+khtools upload kaihen-remote-devtools.nso /kaihen/plugins/kaihen-remote-devtools/ --overwrite
+khtools restart kaihen-remote-devtools
 ```
 
 If the new build crashes, put a working NSO back on the SD card from your PC.
@@ -133,7 +133,7 @@ The console handles one command at a time, so a long transfer delays the others.
 
 **`khtools` cannot reach the console.** Check the address, and that the plugin is running. If the console just woke up, give it up to 30 seconds.
 
-**Something else went wrong.** Look at the plugin's own log on the SD card, in `/switch/kaihen-devtools/logs/`.
+**Something else went wrong.** Look at the plugin's own log on the SD card, in `/switch/kaihen-remote-devtools/logs/`.
 
 ## Build from source
 
@@ -143,7 +143,7 @@ You need devkitPro with devkitA64, `elf2nso` and libounce, plus libkaihen built 
 make
 ```
 
-The plugin ends up in `build/kaihen/plugins/kaihen-devtools/`. Copy that folder to `/kaihen/plugins/` on the SD card, then install `khtools` from the repository:
+The plugin ends up in `build/kaihen/plugins/kaihen-remote-devtools/`. Copy that folder to `/kaihen/plugins/` on the SD card, then install `khtools` from the repository:
 
 ```sh
 npm install -g ./cli

@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), 'kaihen-devtools-'));
+const scratch = mkdtempSync(join(tmpdir(), 'kaihen-remote-devtools-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 function execute(script, args, env = {}) {
@@ -24,7 +24,7 @@ const simulate = (snapshot, args = ['list', '--json'], env = {}) =>
     TEST_SNAPSHOT: snapshot.startsWith('/') ? snapshot : local(`./fixtures/${snapshot}.json`),
     ...env,
   });
-const real = (args, env) => execute('../bin/kaihen-devtools.js', args, env);
+const real = (args, env) => execute('../bin/kaihen-remote-devtools.js', args, env);
 const byName = (result) =>
   Object.fromEntries(JSON.parse(result.stdout).plugins.map((plugin) => [plugin.name, plugin]));
 
@@ -115,7 +115,7 @@ test('an invalid PID is rejected', () => {
 test('the address is saved, and options override it', () => {
   const env = { XDG_CONFIG_HOME: join(scratch, 'config') };
   assert.equal(real(['config', 'address', '127.0.0.1:1'], env).code, 0);
-  const saved = JSON.parse(readFileSync(join(scratch, 'config/kaihen-devtools/config.json'), 'utf8'));
+  const saved = JSON.parse(readFileSync(join(scratch, 'config/kaihen-remote-devtools/config.json'), 'utf8'));
   assert.deepEqual(saved, { address: '127.0.0.1:1' });
 
   assert.match(real(['list'], env).stderr, /127\.0\.0\.1:1 /);

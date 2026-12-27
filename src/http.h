@@ -12,7 +12,7 @@ typedef struct {
     bool has_content_length;
     uint64_t content_length;
     bool expects_continue;
-    /* The X-Kaihen-Devtools header is present. */
+    /* The X-Kaihen-Remote-Devtools header is present. */
     bool from_cli;
 } HttpRequest;
 

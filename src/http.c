@@ -59,7 +59,7 @@ static bool parseHeader(char* line, HttpRequest* out) {
         out->expects_continue = strcasecmp(value, "100-continue") == 0;
         return out->expects_continue;
     }
-    if (strcasecmp(line, "X-Kaihen-Devtools") == 0) {
+    if (strcasecmp(line, "X-Kaihen-Remote-Devtools") == 0) {
         out->from_cli = true;
     }
     return strcasecmp(line, "Transfer-Encoding") != 0;

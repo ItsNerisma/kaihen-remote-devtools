@@ -14,7 +14,7 @@ import { readConsoleInventory } from '../src/console.js';
 
 const program = process.env.HOST_SERVER;
 const options = { skip: program ? false : 'HOST_SERVER is not set; run "make test"', timeout: 20000 };
-const cli = fileURLToPath(new URL('../bin/kaihen-devtools.js', import.meta.url));
+const cli = fileURLToPath(new URL('../bin/kaihen-remote-devtools.js', import.meta.url));
 
 async function freePort() {
   const server = createServer().listen(0, '127.0.0.1');
@@ -27,7 +27,7 @@ async function freePort() {
 
 async function startServer(t, ...args) {
   const port = await freePort();
-  const scratch = mkdtempSync(join(tmpdir(), 'kaihen-devtools-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'kaihen-remote-devtools-'));
   const sd = join(scratch, 'sd');
   const pc = join(scratch, 'pc');
   mkdirSync(sd);
@@ -223,7 +223,7 @@ test('an interrupted upload keeps the previous file', options, async (t) => {
   put(sd, 'plugin.nso', 'previous');
   const socket = connect(port, '127.0.0.1');
   await once(socket, 'connect');
-  socket.write('PUT /api/v1/files?path=/plugin.nso&overwrite=1 HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nContent-Length: 100\r\n\r\nhalf');
+  socket.write('PUT /api/v1/files?path=/plugin.nso&overwrite=1 HTTP/1.1\r\nX-Kaihen-Remote-Devtools: 1\r\nContent-Length: 100\r\n\r\nhalf');
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.ok(existsSync(join(sd, 'plugin.nso.kdt-part')));
   socket.destroy();
@@ -310,7 +310,7 @@ test('plugin actions report the state they observe', options, async (t) => {
   await expect('restart', 'liar', { code: 3, error: 'unknown_result' });
   await expect('stop', 'liar', { code: 3, error: 'unknown_result' });
   for (const action of ['stop', 'kill']) {
-    await expect(action, 'kaihen-devtools', { code: 1, error: 'self_protected' });
+    await expect(action, 'kaihen-remote-devtools', { code: 1, error: 'self_protected' });
   }
   const slow = await act('start', 'slow-ready');
   assert.equal(slow.code, 0);
@@ -337,8 +337,8 @@ test('requests that change something need the command-line header', options, asy
   const length = 'Content-Length: 1\r\n\r\na';
   assert.match(await exchange(port, `PUT /api/v1/files?path=/a HTTP/1.1\r\n${length}`), /^HTTP\/1\.1 403 /);
   assert.match(await exchange(port, 'POST /api/v1/plugins/action?name=overlay&action=stop HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 403 /);
-  assert.match(await exchange(port, 'PUT /api/v1/files?path=/%00 HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nContent-Length: 0\r\n\r\n'), /^HTTP\/1\.1 400 /);
-  assert.match(await exchange(port, 'PUT /api/v1/files?path=/a HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nTransfer-Encoding: chunked\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.match(await exchange(port, 'PUT /api/v1/files?path=/%00 HTTP/1.1\r\nX-Kaihen-Remote-Devtools: 1\r\nContent-Length: 0\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.match(await exchange(port, 'PUT /api/v1/files?path=/a HTTP/1.1\r\nX-Kaihen-Remote-Devtools: 1\r\nTransfer-Encoding: chunked\r\n\r\n'), /^HTTP\/1\.1 400 /);
   assert.deepEqual(readdirSync(sd), []);
 });
 
@@ -362,7 +362,7 @@ test('delete removes one file or empty folder, and nothing else', options, async
 
 test('restarting itself succeeds once the new process answers', options, async (t) => {
   const { port } = await startServer(t);
-  const { code, body } = await run(port, ['restart', 'kaihen-devtools']);
+  const { code, body } = await run(port, ['restart', 'kaihen-remote-devtools']);
   assert.equal(code, 0);
   assert.equal(body.already, false);
   assert.match(body.pid, /^2\d\d$/);
@@ -372,7 +372,7 @@ test('a plugin that does not come back after restarting has an unknown result', 
   const answer = '{"restarting":true,"pid":"100"}';
   const port = await fakeConsole(t, `HTTP/1.1 200 OK\r\nContent-Length: ${answer.length}\r\n\r\n${answer}`);
   let output = '';
-  const code = await runCli(['restart', 'kaihen-devtools', '--json', '--console', `127.0.0.1:${port}`], {
+  const code = await runCli(['restart', 'kaihen-remote-devtools', '--json', '--console', `127.0.0.1:${port}`], {
     env: {},
     stdout: { write: (text) => (output += text) },
     stderr: { write: () => {} },
