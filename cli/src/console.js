@@ -1,0 +1,196 @@
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import { pipeline } from 'node:stream/promises';
+
+import { CliError, ExitCode } from './errors.js';
+
+/** The plugin listens on the same port: SERVER_DEFAULT_PORT in src/server.h. */
+const DEFAULT_PORT = 8888;
+
+/** How long a request may go without any network activity. */
+const TIMEOUT_MS = Object.freeze({
+  query: 5_000,
+  transfer: 30_000,
+  /** Longer than ACTION_DEADLINE_MS in src/actions.c, so that the plugin answers first. */
+  action: 50_000,
+});
+
+function requestUrl(address, path, parameters) {
+  const host = /:\d+$/.test(address) ? address : `${address}:${DEFAULT_PORT}`;
+  // The plugin decodes %20 but not the "+" that URLSearchParams writes for a space.
+  const query = Object.entries(parameters)
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join('&');
+  return new URL(`http://${host}${path}${query && `?${query}`}`);
+}
+
+function connectionError(host, error, { connected, mayHaveActed }) {
+  if (error instanceof CliError) return error;
+  if (mayHaveActed) {
+    return new CliError(
+      'unknown_result',
+      `Lost the connection to ${host} before its answer. The operation may have succeeded: check before trying again.`,
+      ExitCode.incomplete,
+    );
+  }
+  if (error.code === 'ETIMEDOUT') {
+    return new CliError('timeout', `${host} did not answer in time. It may be busy with another command.`);
+  }
+  if (connected) {
+    return new CliError('connection_lost', `Lost the connection to ${host}. The operation did not complete.`);
+  }
+  return new CliError(
+    'console_unreachable',
+    `Cannot reach ${host} (${error.code ?? error.message}). Check the address and that the kaihen-devtools plugin is running.`,
+  );
+}
+
+async function readAll(response) {
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function errorFromResponse(host, response) {
+  let error;
+  try {
+    ({ error } = JSON.parse(await readAll(response)));
+  } catch {
+    // Not JSON: something other than the plugin answered.
+  }
+  if (typeof error?.code !== 'string') {
+    return new CliError('invalid_response', `${host} did not answer as kaihen-devtools (HTTP ${response.statusCode}).`);
+  }
+  const exitCode = error.code === 'unknown_result' ? ExitCode.incomplete : ExitCode.failure;
+  return new CliError(error.code, String(error.message), exitCode);
+}
+
+/**
+ * Sends one request and passes the successful response to `read`. `body` is
+ * { size, stream } or absent. A request with a method other than GET that was
+ * sent in full but not answered has an unknown result, and is never repeated.
+ */
+async function send(address, { method, path, parameters = {}, body, timeout }, read) {
+  const url = requestUrl(address, path, parameters);
+  const headers = { 'X-Kaihen-Devtools': '1', 'Content-Length': body?.size ?? 0 };
+  // Lets the console refuse an upload before any of its content is sent.
+  if (body) headers.Expect = '100-continue';
+  const request = httpRequest(url, { method, headers, agent: false });
+  request.setTimeout(timeout, () => {
+    request.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
+  });
+
+  let connected = false;
+  let answered = false;
+  request.on('socket', (socket) => socket.once('connect', () => (connected = true)));
+  // A failed body also destroys the request, whose "error" event reports it.
+  const sendBody = () =>
+    pipeline(body.stream, request).catch((error) => {
+      if (!answered) request.destroy(error);
+    });
+  if (body) {
+    request.once('continue', sendBody);
+    request.flushHeaders();
+  } else {
+    request.end();
+  }
+
+  try {
+    const [response] = await once(request, 'response');
+    answered = true;
+    if (response.statusCode !== 200) throw await errorFromResponse(url.host, response);
+    return await read(response, url.host);
+  } catch (error) {
+    const mayHaveActed = method !== 'GET' && connected && request.writableFinished;
+    throw connectionError(url.host, error, { connected, mayHaveActed });
+  } finally {
+    // Errors after this point, such as a late reset, no longer matter.
+    request.on('error', () => {});
+    request.destroy();
+  }
+}
+
+async function readJson(response, host) {
+  try {
+    return JSON.parse(await readAll(response));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new CliError('invalid_response', `${host} did not answer as kaihen-devtools (HTTP 200).`);
+  }
+}
+
+/** Passes the response bytes to `write`, and checks that none is missing. */
+function readInto(write) {
+  return async (response, host) => {
+    const expected = Number(response.headers['content-length']);
+    let received = 0;
+    try {
+      for await (const chunk of response) {
+        await write(chunk);
+        received += chunk.length;
+      }
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      throw new CliError('transfer_interrupted', `${host} stopped sending after ${received} bytes.`);
+    }
+    if (received !== expected) {
+      throw new CliError('transfer_interrupted', `${host} sent ${received} bytes instead of ${expected}.`);
+    }
+    return { size: received };
+  };
+}
+
+/** Reads the raw plugin snapshot; inventory.js describes and checks its shape. */
+export function readConsoleInventory(address) {
+  return send(address, { method: 'GET', path: '/api/v1/plugins', timeout: TIMEOUT_MS.query }, readJson);
+}
+
+/** `action` is start, stop, restart or kill. Returns { already, active, pid, ready }. */
+export function runPluginAction(address, name, action) {
+  return send(address, {
+    method: 'POST',
+    path: '/api/v1/plugins/action',
+    parameters: { name, action },
+    timeout: TIMEOUT_MS.action,
+  }, readJson);
+}
+
+/** Sends `body` ({ size, stream }) to an SD card path. Returns { size, replaced }. */
+export function uploadFile(address, sdPath, body, { overwrite }) {
+  return send(address, {
+    method: 'PUT',
+    path: '/api/v1/files',
+    parameters: { path: sdPath, ...(overwrite && { overwrite: 1 }) },
+    body,
+    timeout: TIMEOUT_MS.transfer,
+  }, readJson);
+}
+
+/** Removes a file or an empty folder. */
+export function deleteFile(address, sdPath) {
+  return send(address, {
+    method: 'DELETE',
+    path: '/api/v1/files',
+    parameters: { path: sdPath },
+    timeout: TIMEOUT_MS.query,
+  }, readJson);
+}
+
+/** Passes the file's bytes to `write` in order. Returns { size }. */
+export function downloadFile(address, sdPath, write) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/files',
+    parameters: { path: sdPath },
+    timeout: TIMEOUT_MS.transfer,
+  }, readInto(write));
+}
+
+/** Captures the screen and passes the JPEG's bytes to `write`. Returns { size }. */
+export function captureScreen(address, write) {
+  return send(address, {
+    method: 'POST',
+    path: '/api/v1/screenshot',
+    timeout: TIMEOUT_MS.transfer,
+  }, readInto(write));
+}

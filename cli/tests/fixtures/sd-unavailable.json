@@ -1,0 +1,4 @@
+{
+  "registry": { "available": true, "complete": true, "plugins": [{ "name": "overlay", "pid": "140" }] },
+  "sd": { "available": false, "reason": "SD card not mounted" }
+}

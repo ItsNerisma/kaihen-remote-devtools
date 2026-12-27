@@ -1,0 +1,319 @@
+/* Runs the plugin's HTTP server on the PC:
+ *   server <port> <folder> [full]
+ * The folder plays the SD card. Plugins are simulated and start with
+ * "overlay" active. SIGTERM plays the part of kaiHEN's exit request. */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "platform.h"
+#include "server.h"
+
+#define OWN_PROCESS_ID 100
+#define FREE_SPACE_BYTES (64ull * 1024 * 1024)
+
+static volatile sig_atomic_t g_exit;
+static int g_restarting;
+static bool g_full;
+static const char* g_root;
+static int g_file = -1;
+
+static void requestExit(int signal_number) {
+    (void)signal_number;
+    g_exit = 1;
+}
+
+uint64_t platformNowMs(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+void platformSleepMs(uint32_t duration_ms) {
+    usleep(duration_ms * 1000u);
+}
+
+bool platformExitRequested(void) {
+    return g_exit != 0;
+}
+
+/* ----- Plugins ----- */
+
+typedef struct {
+    const char* name;
+    PluginState state;
+    uint64_t process_id;
+} FakePlugin;
+
+/* The name says how the plugin answers an action. */
+static FakePlugin g_plugins[] = {
+    {"Overlay", PluginState_Active, UINT64_MAX},
+    {"kaihen-devtools", PluginState_Active, OWN_PROCESS_ID},
+    {"stopped", PluginState_Stopped, 0},
+    {"stuck", PluginState_Active, 110},
+    {"crashes", PluginState_Stopped, 0},
+    {"slow-ready", PluginState_Stopped, 0},
+    {"busy", PluginState_Stopped, 0},
+    {"liar", PluginState_Active, 120},
+};
+#define PLUGIN_COUNT (sizeof(g_plugins) / sizeof(g_plugins[0]))
+
+static uint64_t g_next_process_id = 200;
+static ActionResult g_result;
+static int g_polls_left;
+
+/* The longest inventory: every name byte needs a six-character escape. */
+static void fillInventory(Inventory* out) {
+    char name[PLUGIN_NAME_SIZE];
+    memset(name, 1, sizeof(name) - 1);
+    name[sizeof(name) - 1] = '\0';
+    for (int i = 0; i <= MAX_INSTALLED_PLUGINS; i++) {
+        name[0] = (char)(1 + i % 16);
+        name[1] = (char)(1 + i / 16);
+        const bool added = inventoryAddInstalled(out, name);
+        if (added != (i < MAX_INSTALLED_PLUGINS)) {
+            abort();
+        }
+        if (i < MAX_ACTIVE_PLUGINS) {
+            inventoryAddActive(out, name, UINT64_MAX);
+        }
+    }
+}
+
+void platformReadInventory(Inventory* out) {
+    out->registry_complete = true;
+    if (g_full) {
+        fillInventory(out);
+        return;
+    }
+    for (size_t i = 0; i < PLUGIN_COUNT; i++) {
+        inventoryAddInstalled(out, g_plugins[i].name);
+        if (g_plugins[i].state != PluginState_Stopped) {
+            inventoryAddActive(out, g_plugins[i].name, g_plugins[i].process_id);
+        }
+    }
+    inventoryAddActive(out, "OVERLAY", 1);
+    inventoryAddActive(out, "lost", 0);
+    inventoryAddInstalled(out, "quote\"\\\n");
+}
+
+static FakePlugin* findPlugin(const char* name) {
+    for (size_t i = 0; i < PLUGIN_COUNT; i++) {
+        if (pluginNamesEqual(g_plugins[i].name, name)) {
+            return &g_plugins[i];
+        }
+    }
+    return NULL;
+}
+
+bool platformHenOpen(void) {
+    return true;
+}
+
+void platformHenClose(void) {
+}
+
+bool platformPluginState(const char* name, PluginState* out_state, uint64_t* out_process_id) {
+    const FakePlugin* plugin = findPlugin(name);
+    *out_state = plugin != NULL ? plugin->state : PluginState_Stopped;
+    *out_process_id = plugin != NULL ? plugin->process_id : 0;
+    if (pluginNamesEqual(name, "lost")) {
+        *out_state = PluginState_Unknown;
+    }
+    return true;
+}
+
+bool platformIsOwnProcess(uint64_t process_id) {
+    return process_id == OWN_PROCESS_ID;
+}
+
+ActionResult platformBeginAction(const char* name, PluginAction action) {
+    /* kaiHEN asks a plugin that restarts itself to exit at once. */
+    if (action == PluginAction_Restart && pluginNamesEqual(name, "kaihen-devtools")) {
+        g_restarting = 1;
+        g_exit = 1;
+    }
+    FakePlugin* plugin = findPlugin(name);
+    if (plugin == NULL) {
+        return ActionResult_Failed;
+    }
+    if (strcmp(plugin->name, "busy") == 0) {
+        return ActionResult_Busy;
+    }
+    g_polls_left = 2;
+    g_result = ActionResult_Ok;
+    if (strcmp(plugin->name, "stuck") == 0 && action != PluginAction_Kill) {
+        plugin->state = PluginState_Closing;
+        g_result = ActionResult_StillClosing;
+    } else if (strcmp(plugin->name, "crashes") == 0) {
+        g_result = ActionResult_Exited;
+    } else if (strcmp(plugin->name, "liar") == 0) {
+        // Reports success without doing anything.
+    } else if (action == PluginAction_Stop || action == PluginAction_Kill) {
+        plugin->state = PluginState_Stopped;
+        plugin->process_id = 0;
+    } else {
+        plugin->state = PluginState_Active;
+        plugin->process_id = g_next_process_id++;
+        if (strcmp(plugin->name, "slow-ready") == 0) {
+            g_result = ActionResult_NotReady;
+        }
+    }
+    return ActionResult_Ok;
+}
+
+bool platformActionFinished(ActionResult* out_result, const char** out_stage) {
+    *out_result = g_result;
+    *out_stage = "running the action";
+    return g_polls_left-- == 0;
+}
+
+/* ----- SD card files ----- */
+
+static const char* hostPath(char out[4096], const char* path) {
+    snprintf(out, 4096, "%s%s", g_root, path);
+    return out;
+}
+
+static FileResult lastResult(bool succeeded) {
+    if (succeeded) return FileResult_Ok;
+    if (errno == ENOENT) return FileResult_NotFound;
+    if (errno == EEXIST) return FileResult_Exists;
+    return FileResult_Failed;
+}
+
+bool platformSdOpen(void) {
+    return access(g_root, F_OK) == 0;
+}
+
+void platformSdClose(void) {
+}
+
+FileResult platformFindEntry(const char* path, bool* out_is_directory) {
+    char buffer[4096];
+    struct stat info;
+    const bool found = stat(hostPath(buffer, path), &info) == 0;
+    *out_is_directory = found && S_ISDIR(info.st_mode);
+    return lastResult(found);
+}
+
+FileResult platformMakeDirectory(const char* path) {
+    char buffer[4096];
+    return lastResult(mkdir(hostPath(buffer, path), 0777) == 0);
+}
+
+FileResult platformDeleteFile(const char* path) {
+    char buffer[4096];
+    return lastResult(unlink(hostPath(buffer, path)) == 0);
+}
+
+FileResult platformDeleteFolder(const char* path) {
+    char buffer[4096];
+    if (rmdir(hostPath(buffer, path)) == 0) {
+        return FileResult_Ok;
+    }
+    return errno == ENOTEMPTY ? FileResult_NotEmpty : lastResult(false);
+}
+
+FileResult platformRenameFile(const char* from, const char* to) {
+    char from_buffer[4096];
+    char to_buffer[4096];
+    // Simulates a card that fails just before the new file takes its place.
+    if (strstr(from, "rename-fails.bin.kdt-part") != NULL) {
+        return FileResult_Failed;
+    }
+    // Like the console, refuse an existing target, which rename() replaces.
+    if (access(hostPath(to_buffer, to), F_OK) == 0) {
+        return FileResult_Exists;
+    }
+    return lastResult(rename(hostPath(from_buffer, from), to_buffer) == 0);
+}
+
+FileResult platformOpenForRead(const char* path, uint64_t* out_size) {
+    char buffer[4096];
+    if (strstr(path, "locked") != NULL) {
+        return FileResult_InUse;
+    }
+    g_file = open(hostPath(buffer, path), O_RDONLY);
+    if (g_file < 0) {
+        return lastResult(false);
+    }
+    *out_size = (uint64_t)lseek(g_file, 0, SEEK_END);
+    return FileResult_Ok;
+}
+
+FileResult platformCreateFile(const char* path, uint64_t size) {
+    char buffer[4096];
+    if (size > FREE_SPACE_BYTES) {
+        return FileResult_NoSpace;
+    }
+    g_file = open(hostPath(buffer, path), O_WRONLY | O_CREAT | O_EXCL, 0666);
+    return lastResult(g_file >= 0 && ftruncate(g_file, (off_t)size) == 0);
+}
+
+FileResult platformReadFile(uint64_t offset, void* out, size_t size) {
+    return pread(g_file, out, size, (off_t)offset) == (ssize_t)size ? FileResult_Ok
+                                                                    : FileResult_Failed;
+}
+
+FileResult platformWriteFile(uint64_t offset, const void* data, size_t size) {
+    return pwrite(g_file, data, size, (off_t)offset) == (ssize_t)size ? FileResult_Ok
+                                                                      : FileResult_Failed;
+}
+
+FileResult platformCloseFile(void) {
+    return lastResult(close(g_file) == 0);
+}
+
+/* ----- Screen ----- */
+
+#define ALBUM_COPY "/album-copy.jpg"
+
+/* Works the first time only, so that tests cover a refusal after a success.
+ * Leaves a photo in the simulated Album, as on the HOME menu. */
+bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
+                           char* message, size_t message_size) {
+    static bool captured;
+    if (captured) {
+        snprintf(message, message_size, "Capturing the screen failed (0x1)");
+        return false;
+    }
+    captured = true;
+    if (platformCreateFile(ALBUM_COPY, 0) != FileResult_Ok) {
+        abort();
+    }
+    platformCloseFile();
+    memset(out, 0xD8, capacity);
+    ((unsigned char*)out)[0] = 0xFF;
+    *out_size = capacity;
+    return true;
+}
+
+void platformDeleteAlbumCopy(void) {
+    if (platformDeleteFile(ALBUM_COPY) != FileResult_Ok) {
+        abort();
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        return 2;
+    }
+    g_root = argv[2];
+    g_full = argc > 3 && strcmp(argv[3], "full") == 0;
+    signal(SIGTERM, requestExit);
+    signal(SIGPIPE, SIG_IGN);
+    /* A restart runs the server again, as the new process would. */
+    do {
+        g_exit = 0;
+        g_restarting = 0;
+        serverRun((uint16_t)atoi(argv[1]));
+    } while (g_restarting);
+    return 0;
+}

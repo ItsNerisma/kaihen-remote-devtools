@@ -1,0 +1,104 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "inventory.h"
+
+/* What the HTTP server needs from its host. platform_nx.c implements it on the
+ * console and tests/host_main.c on the PC. */
+
+/* Milliseconds from an arbitrary start; never goes backwards. */
+uint64_t platformNowMs(void);
+void platformSleepMs(uint32_t duration_ms);
+bool platformExitRequested(void);
+void platformReadInventory(Inventory* out);
+
+/* ----- SD card files -----
+ * Call between platformSdOpen and platformSdClose. Paths are absolute from the
+ * SD card's root and shorter than PLATFORM_PATH_SIZE. One file is open at a
+ * time. */
+
+#define PLATFORM_PATH_SIZE 0x301
+
+typedef enum {
+    FileResult_Ok,
+    FileResult_NotFound,
+    FileResult_Exists,
+    /* Another program has the file open. */
+    FileResult_InUse,
+    FileResult_NoSpace,
+    FileResult_NotEmpty,
+    FileResult_Failed,
+} FileResult;
+
+bool platformSdOpen(void);
+void platformSdClose(void);
+FileResult platformFindEntry(const char* path, bool* out_is_directory);
+FileResult platformMakeDirectory(const char* path);
+FileResult platformDeleteFile(const char* path);
+/* Fails with FileResult_NotEmpty unless the folder is empty. */
+FileResult platformDeleteFolder(const char* path);
+/* Fails when the target exists. */
+FileResult platformRenameFile(const char* from, const char* to);
+
+FileResult platformOpenForRead(const char* path, uint64_t* out_size);
+/* Creates a file and reserves its final size. */
+FileResult platformCreateFile(const char* path, uint64_t size);
+/* Read and write exactly size bytes, or fail. */
+FileResult platformReadFile(uint64_t offset, void* out, size_t size);
+FileResult platformWriteFile(uint64_t offset, const void* data, size_t size);
+/* Reports whether everything written reached the SD card. */
+FileResult platformCloseFile(void);
+
+/* ----- Plugin actions ----- */
+
+typedef enum {
+    PluginAction_Start,
+    PluginAction_Stop,
+    PluginAction_Restart,
+    PluginAction_Kill,
+} PluginAction;
+
+typedef enum {
+    PluginState_Stopped,
+    PluginState_Active,
+    PluginState_Closing,
+    /* kaiHEN cannot tell which process is this plugin's. */
+    PluginState_Unknown,
+} PluginState;
+
+typedef enum {
+    ActionResult_Ok,
+    /* The plugin runs, but did not report that it was ready. */
+    ActionResult_NotReady,
+    ActionResult_Busy,
+    ActionResult_StillClosing,
+    ActionResult_BadFile,
+    ActionResult_Exited,
+    ActionResult_Unsupported,
+    ActionResult_Failed,
+} ActionResult;
+
+/* Call between platformHenOpen and platformHenClose. */
+bool platformHenOpen(void);
+void platformHenClose(void);
+/* out_process_id is zero unless the plugin is active or closing. */
+bool platformPluginState(const char* name, PluginState* out_state, uint64_t* out_process_id);
+bool platformIsOwnProcess(uint64_t process_id);
+/* Asks kaiHEN to begin. Ok means accepted, not done. */
+ActionResult platformBeginAction(const char* name, PluginAction action);
+/* Returns false while the action continues. stage names the step reached. */
+bool platformActionFinished(ActionResult* out_result, const char** out_stage);
+
+/* ----- Screen ----- */
+
+/* Captures the screen as a new JPEG. On failure, message says why and needs no
+ * JSON escaping. The HOME menu can only be captured through the Album, where
+ * the photo stays until platformDeleteAlbumCopy. */
+bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
+                           char* message, size_t message_size);
+/* Deletes the photo that the last successful capture added to the Album, if it
+ * added one. */
+void platformDeleteAlbumCopy(void);

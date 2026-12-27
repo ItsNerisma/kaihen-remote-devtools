@@ -1,0 +1,384 @@
+// Runs the command line against the plugin's own HTTP server, built for the PC
+// by "make test". Without HOST_SERVER these tests are skipped.
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { run as runCli } from '../src/cli.js';
+import { readConsoleInventory } from '../src/console.js';
+
+const program = process.env.HOST_SERVER;
+const options = { skip: program ? false : 'HOST_SERVER is not set; run "make test"', timeout: 20000 };
+const cli = fileURLToPath(new URL('../bin/kaihen-devtools.js', import.meta.url));
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
+async function startServer(t, ...args) {
+  const port = await freePort();
+  const scratch = mkdtempSync(join(tmpdir(), 'kaihen-devtools-'));
+  const sd = join(scratch, 'sd');
+  const pc = join(scratch, 'pc');
+  mkdirSync(sd);
+  mkdirSync(pc);
+  const child = spawn(program, [String(port), sd, ...args], { stdio: 'inherit' });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    child.kill('SIGTERM');
+    const [code] = await exited;
+    rmSync(scratch, { recursive: true, force: true });
+    // Also catches memory errors that the sanitizers report.
+    assert.equal(code, 0);
+  });
+  for (;;) {
+    try {
+      await exchange(port, 'GET / HTTP/1.1\r\n\r\n');
+      return { port, child, exited, sd, pc };
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
+/** Sends raw bytes and returns everything the server answers. */
+async function exchange(port, ...chunks) {
+  const socket = connect(port, '127.0.0.1');
+  let answer = '';
+  socket.setEncoding('utf8').on('data', (text) => (answer += text));
+  await once(socket, 'connect');
+  const closed = once(socket, 'close');
+  for (const chunk of chunks) {
+    socket.write(chunk);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await closed;
+  return answer;
+}
+
+/** Runs the real command line in the `cwd` folder. */
+function run(port, args, cwd) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [cli, ...args, '--json', '--console', `127.0.0.1:${port}`],
+      { cwd, maxBuffer: 1 << 24 }, (error, stdout, stderr) =>
+        resolve({ code: error?.code ?? 0, body: JSON.parse(stdout), stderr }));
+  });
+}
+
+const list = (port) => run(port, ['list']);
+
+function put(folder, name, content) {
+  const path = join(folder, name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+  return path;
+}
+
+/** Larger than the server's buffer and not a multiple of it. */
+const binary = Buffer.from(Array.from({ length: 200_003 }, (_, index) => (index * 7919) >> 3));
+
+test('the command line lists plugins from the server', options, async (t) => {
+  const { port } = await startServer(t);
+  const { code, body, stderr } = await list(port);
+  const names = ['lost', 'Overlay', 'quote"\\\n'];
+  assert.deepEqual(body.plugins.filter((plugin) => names.includes(plugin.name)), [
+    { name: 'lost', installed: false, active: null, pid: null, ambiguous: false },
+    { name: 'Overlay', installed: true, active: true, pid: '18446744073709551615', ambiguous: false },
+    { name: 'quote"\\\n', installed: true, active: false, pid: null, ambiguous: false },
+  ]);
+  assert.equal(code, 3);
+  assert.match(stderr, /cannot tell whether lost/);
+});
+
+test('the longest possible inventory fits', options, async (t) => {
+  const { port } = await startServer(t, 'full');
+  const { code, body } = await list(port);
+  assert.equal(code, 0);
+  assert.equal(body.plugins.length, 128);
+  assert.equal(body.plugins.filter((plugin) => plugin.active).length, 32);
+});
+
+test('the server answers split and incorrect requests', options, async (t) => {
+  const { port } = await startServer(t);
+  assert.match(await exchange(port, 'GET /api/v1/plu', 'gins HTTP/1.1\r\nHost: x\r\n', '\r\n'), /^HTTP\/1\.1 200 /);
+  assert.match(await exchange(port, 'GET /other HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 404 /);
+  assert.match(await exchange(port, 'POST /api/v1/plugins HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 405 /);
+  assert.match(await exchange(port, 'nonsense\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.match(await exchange(port, '\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.match(await exchange(port, `GET / HTTP/1.1\r\nX: ${'a'.repeat(5000)}`), /^HTTP\/1\.1 431 /);
+});
+
+test('a silent client delays others only until its deadline', options, async (t) => {
+  const { port } = await startServer(t);
+  const silent = connect(port, '127.0.0.1');
+  silent.on('error', () => {});
+  await once(silent, 'connect');
+  assert.equal((await list(port)).code, 3);
+  silent.destroy();
+});
+
+test('an exit request ends the server even with a silent client', options, async (t) => {
+  const { port, child, exited } = await startServer(t);
+  const silent = connect(port, '127.0.0.1');
+  silent.on('error', () => {});
+  await once(silent, 'connect');
+  const started = Date.now();
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+  assert.ok(Date.now() - started < 1500);
+  silent.destroy();
+});
+
+test('a server that is not the plugin is reported', options, async (t) => {
+  const other = createServer((socket) => {
+    socket.on('error', () => {});
+    socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi');
+  }).listen(0, '127.0.0.1');
+  t.after(() => other.close());
+  await once(other, 'listening');
+  const { code, body } = await list(other.address().port);
+  assert.equal(code, 1);
+  assert.equal(body.error.code, 'invalid_response');
+});
+
+test('a binary file survives a round trip and an explicit replacement', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(pc, 'my plugin+é.nso', binary);
+  const target = '/kaihen/plugins/new one/';
+  const created = await run(port, ['upload', 'my plugin+é.nso', target], pc);
+  assert.deepEqual(created.body, { ok: true, path: `${target}my plugin+é.nso`, size: binary.length, replaced: false });
+  assert.deepEqual(readFileSync(join(sd, target, 'my plugin+é.nso')), binary);
+
+  const refused = await run(port, ['upload', 'my plugin+é.nso', target], pc);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.body.error.code, 'file_exists');
+
+  put(pc, 'v2.nso', 'v2');
+  const replaced = await run(port, ['upload', 'v2.nso', `${target}my plugin+é.nso`, '--overwrite'], pc);
+  assert.equal(replaced.body.replaced, true);
+  assert.deepEqual(readdirSync(join(sd, target)), ['my plugin+é.nso']);
+
+  const local = await run(port, ['download', `${target}my plugin+é.nso`], pc);
+  assert.equal(local.code, 1);
+  assert.equal(local.body.error.code, 'file_exists');
+  assert.deepEqual(readFileSync(join(pc, 'my plugin+é.nso')), binary);
+  const saved = await run(port, ['download', `${target}my plugin+é.nso`, '--overwrite'], pc);
+  assert.equal(saved.body.size, 2);
+  assert.equal(readFileSync(join(pc, 'my plugin+é.nso'), 'utf8'), 'v2');
+  assert.deepEqual(readdirSync(pc).sort(), ['my plugin+é.nso', 'v2.nso']);
+});
+
+test('large and empty files download intact', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(sd, 'logs/big.bin', binary);
+  put(sd, 'logs/empty.log', '');
+  assert.equal((await run(port, ['download', '/logs/big.bin', 'copy.bin'], pc)).code, 0);
+  assert.deepEqual(readFileSync(join(pc, 'copy.bin')), binary);
+  assert.equal((await run(port, ['download', '/logs/empty.log'], pc)).body.size, 0);
+  assert.equal((await run(port, ['upload', 'empty.log', '/logs/empty2.log'], pc)).body.size, 0);
+  assert.equal(readFileSync(join(sd, 'logs/empty2.log'), 'utf8'), '');
+});
+
+test('refused transfers explain why and change nothing', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(pc, 'a.bin', 'a');
+  put(sd, 'folder/locked.log', 'x');
+  put(sd, 'Nintendo/x', 'x');
+  // Sparse on disk, but larger than the simulated card's free space.
+  execFile('truncate', ['-s', '70M', join(pc, 'huge.bin')]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const cases = [
+    [['upload', 'huge.bin', '/huge.bin'], 'no_space'],
+    [['upload', 'a.bin', '/folder'], 'is_a_folder'],
+    [['upload', 'a.bin', '/nintendo/a.bin'], 'forbidden_path'],
+    [['upload', 'a.bin', '/Nintendo./a.bin'], 'invalid_path'],
+    [['upload', 'a.bin', '/folder/../a.bin'], 'invalid_path'],
+    [['upload', 'a.bin', 'a.bin'], 'invalid_path'],
+    [['upload', 'missing.bin', '/a.bin'], 'local_file_error'],
+    [['download', '/missing.bin'], 'file_not_found'],
+    [['download', '/folder'], 'is_a_folder'],
+    [['download', '/folder/locked.log'], 'file_in_use'],
+  ];
+  for (const [args, expected] of cases) {
+    const { code, body } = await run(port, args, pc);
+    assert.equal(body.error?.code, expected, args.join(' '));
+    assert.equal(code, 1);
+  }
+  assert.deepEqual(readdirSync(sd).sort(), ['Nintendo', 'folder']);
+  assert.deepEqual(readdirSync(pc).sort(), ['a.bin', 'huge.bin']);
+});
+
+test('an interrupted upload keeps the previous file', options, async (t) => {
+  const { port, sd } = await startServer(t);
+  put(sd, 'plugin.nso', 'previous');
+  const socket = connect(port, '127.0.0.1');
+  await once(socket, 'connect');
+  socket.write('PUT /api/v1/files?path=/plugin.nso&overwrite=1 HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nContent-Length: 100\r\n\r\nhalf');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(existsSync(join(sd, 'plugin.nso.kdt-part')));
+  socket.destroy();
+  // The next answer comes after the server has dealt with the lost client.
+  await list(port);
+  assert.deepEqual(readdirSync(sd), ['plugin.nso']);
+  assert.equal(readFileSync(join(sd, 'plugin.nso'), 'utf8'), 'previous');
+});
+
+test('a failed replacement puts the previous file back', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(sd, 'rename-fails.bin', 'previous');
+  put(pc, 'new.bin', 'new');
+  const { code, body } = await run(port, ['upload', 'new.bin', '/rename-fails.bin', '--overwrite'], pc);
+  assert.equal(code, 1);
+  assert.equal(body.error.code, 'sd_error');
+  assert.deepEqual(readdirSync(sd), ['rename-fails.bin']);
+  assert.equal(readFileSync(join(sd, 'rename-fails.bin'), 'utf8'), 'previous');
+});
+
+test('a file set aside by a power loss is recovered', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(sd, 'plugin.nso.kdt-old', 'previous');
+  assert.equal((await run(port, ['download', '/plugin.nso'], pc)).code, 0);
+  assert.equal(readFileSync(join(pc, 'plugin.nso'), 'utf8'), 'previous');
+  assert.deepEqual(readdirSync(sd), ['plugin.nso']);
+});
+
+/** Answers every connection with raw bytes, then closes it. */
+async function fakeConsole(t, answer) {
+  const server = createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.end(answer));
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  return server.address().port;
+}
+
+test('a download cut short leaves no file', options, async (t) => {
+  const { pc } = await startServer(t);
+  const port = await fakeConsole(t, 'HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf');
+  put(pc, 'kept.bin', 'previous');
+  const { code, body } = await run(port, ['download', '/kept.bin', '--overwrite'], pc);
+  assert.equal(code, 1);
+  assert.equal(body.error.code, 'transfer_interrupted');
+  assert.deepEqual(readdirSync(pc), ['kept.bin']);
+  assert.equal(readFileSync(join(pc, 'kept.bin'), 'utf8'), 'previous');
+});
+
+test('an action without an answer has an unknown result', options, async (t) => {
+  const port = await fakeConsole(t, '');
+  const { code, body } = await run(port, ['stop', 'overlay']);
+  assert.equal(code, 3);
+  assert.equal(body.error.code, 'unknown_result');
+});
+
+test('plugin actions report the state they observe', options, async (t) => {
+  const { port } = await startServer(t);
+  const act = async (action, name) => {
+    const { code, body, stderr } = await run(port, [action, name]);
+    return { code, stderr, error: body.error?.code, already: body.already, active: body.active, pid: body.pid };
+  };
+  const expect = async (action, name, expected) =>
+    assert.partialDeepStrictEqual(await act(action, name), expected, `${action} ${name}`);
+
+  await expect('start', 'stopped', { code: 0, already: false, active: true, pid: '200' });
+  await expect('start', 'STOPPED', { code: 0, already: true, active: true, pid: '200' });
+  await expect('restart', 'stopped', { code: 0, already: false, active: true, pid: '201' });
+  await expect('stop', 'stopped', { code: 0, already: false, active: false, pid: null });
+  await expect('stop', 'stopped', { code: 0, already: true, active: false, pid: null });
+  await expect('restart', 'stopped', { code: 0, already: false, active: true, pid: '202' });
+  await expect('kill', 'stopped', { code: 0, already: false, active: false });
+
+  await expect('stop', 'stuck', { code: 1, error: 'still_running' });
+  await expect('start', 'stuck', { code: 1, error: 'still_running' });
+  await expect('kill', 'stuck', { code: 0, active: false });
+
+  await expect('start', 'crashes', { code: 1, error: 'plugin_exited' });
+  await expect('start', 'busy', { code: 1, error: 'busy' });
+  await expect('stop', 'lost', { code: 1, error: 'unknown_state' });
+  await expect('stop', 'nobody', { code: 1, error: 'unknown_plugin' });
+  await expect('start', '../x', { code: 1, error: 'unknown_plugin' });
+  await expect('restart', 'liar', { code: 3, error: 'unknown_result' });
+  await expect('stop', 'liar', { code: 3, error: 'unknown_result' });
+  for (const action of ['stop', 'kill']) {
+    await expect(action, 'kaihen-devtools', { code: 1, error: 'self_protected' });
+  }
+  const slow = await act('start', 'slow-ready');
+  assert.equal(slow.code, 0);
+  assert.match(slow.stderr, /did not report that it was ready/);
+});
+
+test('a screenshot is saved once, and a refusal saves nothing', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  const { code, body } = await run(port, ['screenshot'], pc);
+  assert.equal(code, 0);
+  assert.equal(body.size, 2 * 1024 * 1024);
+  // The simulated console keeps its Album photo here until it is deleted.
+  assert.deepEqual(readdirSync(sd), []);
+  const [name] = readdirSync(pc);
+  assert.match(name, /^screenshot-\d{8}-\d{6}\.jpg$/);
+  const refused = await run(port, ['screenshot', 'second.jpg'], pc);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.body.error.code, 'capture_failed');
+  assert.deepEqual(readdirSync(pc), [name]);
+});
+
+test('requests that change something need the command-line header', options, async (t) => {
+  const { port, sd } = await startServer(t);
+  const length = 'Content-Length: 1\r\n\r\na';
+  assert.match(await exchange(port, `PUT /api/v1/files?path=/a HTTP/1.1\r\n${length}`), /^HTTP\/1\.1 403 /);
+  assert.match(await exchange(port, 'POST /api/v1/plugins/action?name=overlay&action=stop HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 403 /);
+  assert.match(await exchange(port, 'PUT /api/v1/files?path=/%00 HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nContent-Length: 0\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.match(await exchange(port, 'PUT /api/v1/files?path=/a HTTP/1.1\r\nX-Kaihen-Devtools: 1\r\nTransfer-Encoding: chunked\r\n\r\n'), /^HTTP\/1\.1 400 /);
+  assert.deepEqual(readdirSync(sd), []);
+});
+
+test('delete removes one file or empty folder, and nothing else', options, async (t) => {
+  const { port, sd } = await startServer(t);
+  put(sd, 'plugins/echo/echo.nso', 'x');
+  put(sd, 'Nintendo/x', 'x');
+  const code = async (path) => (await run(port, ['delete', path])).body.error?.code;
+
+  assert.equal(await code('/plugins/echo'), 'folder_not_empty');
+  assert.equal(await code('/Nintendo/x'), 'forbidden_path');
+  assert.equal(await code('/'), 'invalid_path');
+  assert.equal(await code('/plugins/../Nintendo/x'), 'invalid_path');
+  assert.equal(await code('/plugins/echo/echo.nso'), undefined);
+  assert.equal(await code('/plugins/echo/echo.nso'), 'file_not_found');
+  assert.equal(await code('/plugins/echo/'), undefined);
+  assert.deepEqual(readdirSync(join(sd, 'plugins')), []);
+  assert.ok(existsSync(join(sd, 'Nintendo/x')));
+  assert.match(await exchange(port, 'DELETE /api/v1/files?path=/Nintendo/x HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 403 /);
+});
+
+test('restarting itself succeeds once the new process answers', options, async (t) => {
+  const { port } = await startServer(t);
+  const { code, body } = await run(port, ['restart', 'kaihen-devtools']);
+  assert.equal(code, 0);
+  assert.equal(body.already, false);
+  assert.match(body.pid, /^2\d\d$/);
+});
+
+test('a plugin that does not come back after restarting has an unknown result', options, async (t) => {
+  const answer = '{"restarting":true,"pid":"100"}';
+  const port = await fakeConsole(t, `HTTP/1.1 200 OK\r\nContent-Length: ${answer.length}\r\n\r\n${answer}`);
+  let output = '';
+  const code = await runCli(['restart', 'kaihen-devtools', '--json', '--console', `127.0.0.1:${port}`], {
+    env: {},
+    stdout: { write: (text) => (output += text) },
+    stderr: { write: () => {} },
+    readInventory: readConsoleInventory,
+    restartTimeoutMs: 700,
+  });
+  assert.equal(code, 3);
+  assert.equal(JSON.parse(output).error.code, 'unknown_result');
+});

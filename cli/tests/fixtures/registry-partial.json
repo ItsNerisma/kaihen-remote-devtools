@@ -1,0 +1,4 @@
+{
+  "registry": { "available": true, "complete": false, "plugins": [{ "name": "overlay", "pid": "140" }] },
+  "sd": { "available": true, "plugins": ["overlay", "no-ipc"] }
+}

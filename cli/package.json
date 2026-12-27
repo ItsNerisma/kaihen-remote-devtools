@@ -1,0 +1,22 @@
+{
+  "name": "kaihen-devtools",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "description": "Manage kaiHEN plugins on a Switch 2 from a terminal",
+  "type": "module",
+  "bin": {
+    "kaihen-devtools": "bin/kaihen-devtools.js",
+    "khtools": "bin/kaihen-devtools.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\""
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "registry": { "available": false, "reason": "HEN did not answer" },
+  "sd": { "available": true, "plugins": ["overlay"] }
+}
