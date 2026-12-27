@@ -25,7 +25,7 @@ You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The 
 > [!WARNING]
 > The plugin listens on port 8888 without a password. Anyone on your network can control it, so only use it on a network you trust.
 
-1. Download the zip from the [latest release](https://github.com/ItsNerisma/kaihen-devtools/releases/latest) and extract it at the root of the SD card. Restart the console.
+1. Download `kaihen-devtools.nso` from the [latest release](https://github.com/ItsNerisma/kaihen-devtools/releases/latest) and put it in `/kaihen/plugins/kaihen-devtools/` on the SD card. Restart the console.
 
 2. Install `khtools` on the PC:
 
