@@ -10,14 +10,19 @@ tool that talks to it over the local network.
 
 ## Install
 
-1. [Build the plugin](#build-the-plugin), copy the `kaihen-devtools` folder from
-   `build/kaihen/plugins/` to `/kaihen/plugins/` on the SD card, then restart
-   the console.
-2. On the PC, with Node.js 22 or later, run this from the repository. It installs
-   the `khtools` command, also available as `kaihen-devtools`:
+The console needs a kaiHEN build newer than `20261201.1`, which cannot list,
+start or stop plugins. Until one is released, build kaiHEN from its `main`
+branch.
+
+1. Download `kaihen-devtools-0.1.0.zip` from the
+   [latest release](https://github.com/ItsNerisma/kaihen-devtools/releases/latest),
+   extract it at the root of the SD card, then restart the console. You can also
+   [build the plugin](#build-the-plugin) yourself.
+2. On the PC, with Node.js 22 or later, install the `khtools` command, also
+   available as `kaihen-devtools`:
 
    ```sh
-   npm install -g ./cli
+   npm install -g https://github.com/ItsNerisma/kaihen-devtools/releases/download/v0.1.0/kaihen-devtools-0.1.0.tgz
    khtools config address 192.168.1.20   # your console's IP address
    khtools list
    ```
@@ -111,6 +116,10 @@ make          # builds build/kaihen/plugins/kaihen-devtools/kaihen-devtools.nso
 make check    # checks the C syntax only
 make test     # tests both parts on the PC; needs a C compiler and Node.js
 ```
+
+Copy the `kaihen-devtools` folder from `build/kaihen/plugins/` to
+`/kaihen/plugins/` on the SD card. To install the command-line tool from the
+repository, run `npm install -g ./cli`.
 
 ## License
 
