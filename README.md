@@ -6,6 +6,8 @@
 
 [Install](#install) · [Everyday use](#everyday-use) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Credits](#credits)
 
+![khtools restarting sw2-home-tiles, with the notification card on the console](assets/demo.gif)
+
 </div>
 
 Update and restart your plugins, take screenshots, record videos and transfer files, all from your PC's terminal.
@@ -59,8 +61,6 @@ khtools restart my-plugin
 If your plugin does not handle kaiHEN's exit requests, `restart` ends it at once.
 
 When `khtools` starts, stops, restarts or kills a plugin, a small card on the console's screen confirms it. Restarting kaihen-remote-devtools itself shows none.
-
-![khtools restarting sw2-home-tiles, with the notification card on the console](assets/demo.gif)
 
 ### Download a log
 
