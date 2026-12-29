@@ -72,9 +72,7 @@ The file lands in the current folder.
 khtools screenshot
 ```
 
-You get a 1080p JPEG in the current folder, from a game or from the HOME menu.
-
-On the HOME menu, the photo goes through the console's Album, then is deleted once sent. If the transfer fails, it stays there.
+You get a 1080p JPEG in the current folder, from a game or from the HOME menu. Overlays are included, and nothing is added to the console's Album.
 
 ### Copy any other file
 
@@ -170,6 +168,22 @@ To test both parts on the PC, with a C compiler and Node.js:
 make test
 ```
 
+### Experimental video capture
+
+`khtools` cannot record video yet. A separate test plugin, `vi2-video`, records ten seconds without sound. You need FFmpeg on the PC. The plugin listens on port 8890, also without a password.
+
+```sh
+make probe
+khtools upload build/probe/kaihen/plugins/vi2-video/vi2-video.nso /kaihen/plugins/vi2-video/ --overwrite
+khtools start vi2-video
+node tests/record-probe.mjs my-recording --1080p
+khtools stop vi2-video
+```
+
+The video is saved as `my-recording/home.mp4`. Use a new folder each time. `--1080p` records at 30 FPS, and `--60fps` records in 720p at 60 FPS. Both have only been measured on the HOME menu, not in commercial games.
+
 ## License
 
 [MIT](LICENSE)
+
+The JPEG encoder comes from [OunceDVR](https://github.com/calbeeb/OunceDVR), also under the [MIT license](third_party/ouncedvr/LICENSE).

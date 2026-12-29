@@ -26,8 +26,7 @@ Files:
   download <sd-path> [dest]    Copy a file from the SD card, to the current folder by default
   delete <sd-path>             Remove a file or an empty folder from the SD card, without asking.
                                Refuses /Nintendo
-  screenshot [dest]            Save the screen of a game or the HOME menu as a new JPEG. The HOME
-                               menu goes through the Album: its photo is deleted once sent
+  screenshot [dest]            Save a new 1080p JPEG directly to the PC, without using the Album
 
 Setup:
   config address <host>        Save the console address

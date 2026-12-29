@@ -322,13 +322,13 @@ test('a screenshot is saved once, and a refusal saves nothing', options, async (
   const { code, body } = await run(port, ['screenshot'], pc);
   assert.equal(code, 0);
   assert.equal(body.size, 2 * 1024 * 1024);
-  // The simulated console keeps its Album photo here until it is deleted.
   assert.deepEqual(readdirSync(sd), []);
   const [name] = readdirSync(pc);
   assert.match(name, /^screenshot-\d{8}-\d{6}\.jpg$/);
   const refused = await run(port, ['screenshot', 'second.jpg'], pc);
   assert.equal(refused.code, 1);
   assert.equal(refused.body.error.code, 'capture_failed');
+  assert.deepEqual(readdirSync(sd), []);
   assert.deepEqual(readdirSync(pc), [name]);
 });
 

@@ -95,11 +95,7 @@ bool platformActionFinished(ActionResult* out_result, const char** out_stage);
 
 /* ----- Screen ----- */
 
-/* Captures the screen as a new JPEG. On failure, message says why and needs no
- * JSON escaping. The HOME menu can only be captured through the Album, where
- * the photo stays until platformDeleteAlbumCopy. */
+/* Returns a fresh JPEG in memory without accessing the Album. On failure,
+ * message says why and needs no JSON escaping. */
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size);
-/* Deletes the photo that the last successful capture added to the Album, if it
- * added one. */
-void platformDeleteAlbumCopy(void);

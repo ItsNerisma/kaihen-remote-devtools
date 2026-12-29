@@ -12,24 +12,43 @@ PLUGIN_LIB := $(PORTLIB)/lib/libkaihen_plugin.a
 
 CFLAGS := $(SWITCH2_CPU) -mtp=soft -fPIE -O2 -Wall -Wextra -Werror \
           -ffunction-sections -fdata-sections -D__SWITCH__ -D__SWITCH2__ \
-          -Isrc -I$(SDK)/include -I$(PORTLIB)/include
+          -Isrc -Ithird_party/ouncedvr -I$(SDK)/include -I$(PORTLIB)/include
 
 # HEN needs the folder and the NSO to share this name. The logger also reads it
 # from the binary: logs go to /switch/$(NAME)/logs/.
 NAME := kaihen-remote-devtools
 SHARED_SOURCES := src/server.c src/connection.c src/http.c src/inventory.c src/files.c \
                   src/actions.c src/sw2log.c
-SOURCES := src/main.c src/platform_nx.c $(SHARED_SOURCES)
+SOURCES := src/main.c src/platform_nx.c src/capture_nx.c src/encode_jpeg.c $(SHARED_SOURCES)
 HEADERS := $(wildcard src/*.h)
 PLUGIN := build/kaihen/plugins/$(NAME)/$(NAME).nso
 
-.PHONY: all clean check test
+PROBE := vi2-video
+VIDEO_SOURCES := src/video_probe.c src/video_sender.c
+PROBE_SOURCES := $(SOURCES) $(VIDEO_SOURCES)
+PROBE_FLAGS := $(CFLAGS) -DVI2_PROBE
+PROBE_NSO := build/probe/kaihen/plugins/$(PROBE)/$(PROBE).nso
+
+.PHONY: all clean check test probe
 .DELETE_ON_ERROR:
 
 all: $(PLUGIN)
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(SOURCES)
+	$(CC) $(PROBE_FLAGS) -fsyntax-only $(PROBE_SOURCES)
+
+# Keep the experimental plugin out of the release SD tree.
+probe: $(PROBE_NSO)
+
+build/probe/$(PROBE).elf: $(PROBE_SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(PLUGIN_LIB) Makefile
+	mkdir -p $(@D)
+	$(CC) $(PROBE_FLAGS) -specs=$(SDK)/switch.specs -Wl,--nx-module-name=$(PROBE) \
+	    $(PROBE_SOURCES) $(PLUGIN_LIB) -L$(SDK)/lib -lounce_core -o $@
+
+$(PROBE_NSO): build/probe/$(PROBE).elf
+	mkdir -p $(@D)
+	$(ELF2NSO) $< $@
 
 # The server runs on the PC with a simulated inventory, for the CLI's tests.
 HOST_CC ?= cc
@@ -42,10 +61,28 @@ $(HOST_SERVER): $(HOST_SOURCES) $(HEADERS) Makefile
 	    -fsanitize=address,undefined -Isrc \
 	    $(HOST_SOURCES) -o $@
 
-test: $(HOST_SERVER)
+build/host/test-jpeg: tests/jpeg.c src/encode_jpeg.c src/encode_jpeg.h third_party/ouncedvr/nv12_jpeg.h Makefile
+	mkdir -p $(@D)
+	$(HOST_CC) -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+	    -Isrc -Ithird_party/ouncedvr tests/jpeg.c src/encode_jpeg.c -o $@
+
+build/host/video-probe: $(HOST_SOURCES) $(VIDEO_SOURCES) src/encode_jpeg.c tests/video_probe.c $(HEADERS) third_party/ouncedvr/nv12_jpeg.h Makefile
+	mkdir -p $(@D)
+	$(HOST_CC) -std=c11 -D_GNU_SOURCE -DVI2_PROBE -g -O2 -Wall -Wextra -Werror \
+	    -fsanitize=address,undefined -Isrc -Ithird_party/ouncedvr \
+	    -pthread $(HOST_SOURCES) $(VIDEO_SOURCES) src/encode_jpeg.c tests/video_probe.c -o $@
+
+build/host/test-video-sender: tests/video_sender.c src/video_sender.c src/connection.c src/sw2log.c $(HEADERS) Makefile
+	mkdir -p $(@D)
+	$(HOST_CC) -std=c11 -g -O1 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined \
+	    -Isrc tests/video_sender.c src/video_sender.c src/connection.c src/sw2log.c -o $@
+
+test: $(HOST_SERVER) build/host/test-jpeg build/host/test-video-sender
+	build/host/test-jpeg
+	build/host/test-video-sender
 	cd cli && HOST_SERVER=$(abspath $(HOST_SERVER)) npm test
 
-build/$(NAME).elf: $(SOURCES) $(HEADERS) $(PLUGIN_LIB) Makefile
+build/$(NAME).elf: $(SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(PLUGIN_LIB) Makefile
 	mkdir -p build
 	$(CC) $(CFLAGS) -specs=$(SDK)/switch.specs -Wl,--nx-module-name=$(NAME) \
 	    $(SOURCES) $(PLUGIN_LIB) -L$(SDK)/lib -lounce_core -o $@

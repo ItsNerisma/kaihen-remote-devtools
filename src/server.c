@@ -16,6 +16,9 @@
 #include "http.h"
 #include "platform.h"
 #include "sw2log.h"
+#ifdef VI2_PROBE
+#include "video_probe.h"
+#endif
 
 #define HEAD_DEADLINE_MS 2000
 #define LISTEN_RETRY_MS 1000
@@ -23,14 +26,15 @@
  * an error, so an idle one is replaced regularly. */
 #define LISTENER_MAX_AGE_MS 30000
 #define SCREENSHOT_SEND_MS 10000
-/* Twice the largest image seen, a 1 MB photo of the HOME menu. */
 #define SCREENSHOT_MAX_BYTES 0x200000
 
 /* Static because the main thread's stack is small. The body holds the longest
  * inventory: 160 names whose every byte needs a six-character escape. */
 static char g_head[4096];
+#ifndef VI2_PROBE
 static char g_body[80 * 1024];
 static Inventory g_inventory;
+#endif
 
 static int openListener(uint16_t port) {
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -81,6 +85,7 @@ static HeadRead readHead(Connection* connection) {
     return HeadRead_TooLarge;
 }
 
+#ifndef VI2_PROBE
 static void sendInventory(Connection* connection, const HttpRequest* request) {
     (void)request;
     memset(&g_inventory, 0, sizeof(g_inventory));
@@ -93,13 +98,13 @@ static void sendInventory(Connection* connection, const HttpRequest* request) {
     }
     connectionSendJson(connection, "200 OK", g_body, size);
 }
+#endif
 
 static void sendScreenshot(Connection* connection, const HttpRequest* request) {
     (void)request;
     char message[128];
     size_t size = 0;
-    /* Page-aligned, because the capture service maps it. */
-    void* image = aligned_alloc(0x1000, SCREENSHOT_MAX_BYTES);
+    void* image = malloc(SCREENSHOT_MAX_BYTES);
     if (image == NULL) {
         connectionSendError(connection, "503 Service Unavailable", "capture_failed",
                             "Not enough memory for a screenshot.");
@@ -110,10 +115,8 @@ static void sendScreenshot(Connection* connection, const HttpRequest* request) {
     connectionExtendDeadline(connection, SCREENSHOT_SEND_MS);
     if (!captured) {
         connectionSendError(connection, "503 Service Unavailable", "capture_failed", message);
-    } else if (connectionSendHead(connection, "200 OK", "image/jpeg", size) &&
-               connectionSend(connection, image, size)) {
-        // After a failed transfer, the Album has the only copy: keep it.
-        platformDeleteAlbumCopy();
+    } else if (connectionSendHead(connection, "200 OK", "image/jpeg", size)) {
+        connectionSend(connection, image, size);
     }
     free(image);
 }
@@ -125,11 +128,19 @@ typedef struct {
 } Route;
 
 static const Route g_routes[] = {
+#ifndef VI2_PROBE
     {"GET", "/api/v1/plugins", sendInventory},
     {"POST", "/api/v1/plugins/action", actionsRun},
     {"GET", "/api/v1/files", filesDownload},
     {"PUT", "/api/v1/files", filesUpload},
     {"DELETE", "/api/v1/files", filesDelete},
+#else
+    {"POST", "/api/v1/video", sendVideoProbe},
+    {"POST", "/api/v1/video-delta", sendVideoProbe},
+    {"POST", "/api/v1/video-delta-60", sendVideoProbe},
+    {"POST", "/api/v1/video-delta-1080", sendVideoProbe},
+    {"POST", "/api/v1/video-diagnostic", sendVideoProbe},
+#endif
     {"POST", "/api/v1/screenshot", sendScreenshot},
 };
 

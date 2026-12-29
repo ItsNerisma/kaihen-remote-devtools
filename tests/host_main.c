@@ -290,10 +290,7 @@ FileResult platformCloseFile(void) {
 
 /* ----- Screen ----- */
 
-#define ALBUM_COPY "/album-copy.jpg"
-
-/* Works the first time only, so that tests cover a refusal after a success.
- * Leaves a photo in the simulated Album, as on the HOME menu. */
+// Refuse the second request so the client must not reuse the first image.
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size) {
     static bool captured;
@@ -302,20 +299,10 @@ bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
         return false;
     }
     captured = true;
-    if (platformCreateFile(ALBUM_COPY, 0) != FileResult_Ok) {
-        abort();
-    }
-    platformCloseFile();
     memset(out, 0xD8, capacity);
     ((unsigned char*)out)[0] = 0xFF;
     *out_size = capacity;
     return true;
-}
-
-void platformDeleteAlbumCopy(void) {
-    if (platformDeleteFile(ALBUM_COPY) != FileResult_Ok) {
-        abort();
-    }
 }
 
 int main(int argc, char** argv) {
