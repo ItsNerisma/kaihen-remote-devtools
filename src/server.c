@@ -16,9 +16,7 @@
 #include "http.h"
 #include "platform.h"
 #include "sw2log.h"
-#ifdef VI2_PROBE
-#include "video_probe.h"
-#endif
+#include "video.h"
 
 #define HEAD_DEADLINE_MS 2000
 #define LISTEN_RETRY_MS 1000
@@ -31,10 +29,8 @@
 /* Static because the main thread's stack is small. The body holds the longest
  * inventory: 160 names whose every byte needs a six-character escape. */
 static char g_head[4096];
-#ifndef VI2_PROBE
 static char g_body[80 * 1024];
 static Inventory g_inventory;
-#endif
 
 static int openListener(uint16_t port) {
     const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -85,7 +81,6 @@ static HeadRead readHead(Connection* connection) {
     return HeadRead_TooLarge;
 }
 
-#ifndef VI2_PROBE
 static void sendInventory(Connection* connection, const HttpRequest* request) {
     (void)request;
     memset(&g_inventory, 0, sizeof(g_inventory));
@@ -98,12 +93,16 @@ static void sendInventory(Connection* connection, const HttpRequest* request) {
     }
     connectionSendJson(connection, "200 OK", g_body, size);
 }
-#endif
 
 static void sendScreenshot(Connection* connection, const HttpRequest* request) {
     (void)request;
     char message[128];
     size_t size = 0;
+    if (videoIsRecording()) {
+        connectionSendError(connection, "409 Conflict", "video_running",
+                            "A screenshot is not possible during a video.");
+        return;
+    }
     void* image = malloc(SCREENSHOT_MAX_BYTES);
     if (image == NULL) {
         connectionSendError(connection, "503 Service Unavailable", "capture_failed",
@@ -128,20 +127,14 @@ typedef struct {
 } Route;
 
 static const Route g_routes[] = {
-#ifndef VI2_PROBE
     {"GET", "/api/v1/plugins", sendInventory},
     {"POST", "/api/v1/plugins/action", actionsRun},
     {"GET", "/api/v1/files", filesDownload},
     {"PUT", "/api/v1/files", filesUpload},
     {"DELETE", "/api/v1/files", filesDelete},
-#else
-    {"POST", "/api/v1/video", sendVideoProbe},
-    {"POST", "/api/v1/video-delta", sendVideoProbe},
-    {"POST", "/api/v1/video-delta-60", sendVideoProbe},
-    {"POST", "/api/v1/video-delta-1080", sendVideoProbe},
-    {"POST", "/api/v1/video-diagnostic", sendVideoProbe},
-#endif
     {"POST", "/api/v1/screenshot", sendScreenshot},
+    {"POST", "/api/v1/video", videoStart},
+    {"POST", "/api/v1/video/stop", videoStop},
 };
 
 static void dispatch(Connection* connection, const HttpRequest* request) {
@@ -175,12 +168,14 @@ static void dispatch(Connection* connection, const HttpRequest* request) {
     }
 }
 
+/* Closes the socket, unless a video takes it over. */
 static void serveClient(int fd) {
     Connection connection = {.fd = fd};
     connectionExtendDeadline(&connection, HEAD_DEADLINE_MS);
     HttpRequest request;
     switch (readHead(&connection)) {
     case HeadRead_Lost:
+        close(fd);
         return;
     case HeadRead_TooLarge:
         connectionSendError(&connection, "431 Request Header Fields Too Large",
@@ -195,7 +190,10 @@ static void serveClient(int fd) {
         }
         break;
     }
-    connectionFinish(&connection);
+    if (connection.fd >= 0) {
+        connectionFinish(&connection);
+        close(connection.fd);
+    }
 }
 
 /* Serves clients from one listener until it fails, gets old or must exit. */
@@ -221,7 +219,6 @@ static void serveListener(int listener) {
             return;
         }
         serveClient(client);
-        close(client);
     }
 }
 
@@ -242,4 +239,5 @@ void serverRun(uint16_t port) {
         serveListener(listener);
         close(listener);
     }
+    videoExit();
 }

@@ -15,12 +15,12 @@
 size_t encodeScreenshot(const uint8_t* nv12, size_t bytes, uint8_t* out, size_t capacity);
 
 typedef struct VideoEncoder VideoEncoder;
-typedef enum { MJPEG_720, DELTA_720, DELTA_1080 } VideoMode;
+typedef enum { DELTA_720, DELTA_1080 } VideoMode;
 VideoEncoder* openVideoEncoder(VideoMode mode);
 void closeVideoEncoder(VideoEncoder* encoder);
 
-/* Delta mode needs the previous NV12 buffer to remain intact until this call
- * returns. Pass NULL for the first frame or a full refresh. Returns zero on
+/* Encodes what changed. Needs the previous NV12 buffer to remain intact until this
+ * call returns. Pass NULL for the first frame or a full refresh. Returns zero on
  * failure. A successful unchanged frame still has a two-byte payload. */
 size_t encodeVideoFrame(VideoEncoder* encoder, const uint8_t* nv12, const uint8_t* previous,
                         uint8_t* out, size_t capacity);

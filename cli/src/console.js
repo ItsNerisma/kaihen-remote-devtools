@@ -15,6 +15,8 @@ const TIMEOUT_MS = Object.freeze({
   action: 50_000,
   /** The console answers only once the whole folder is gone. */
   recursiveDelete: 300_000,
+  /** The console sends frames all the time, even when nothing moves. */
+  video: 10_000,
 });
 
 function requestUrl(address, path, parameters) {
@@ -195,4 +197,26 @@ export function captureScreen(address, write) {
     path: '/api/v1/screenshot',
     timeout: TIMEOUT_MS.transfer,
   }, readInto(write));
+}
+
+/**
+ * Records until stopVideo or an error. Calls `onStart` when the console begins, then
+ * passes the bytes to `write`; video-stream.js reads their format. `mode` is 1080p30
+ * or 720p60.
+ */
+export function recordVideo(address, mode, onStart, write) {
+  return send(address, {
+    method: 'POST',
+    path: '/api/v1/video',
+    parameters: { mode },
+    timeout: TIMEOUT_MS.video,
+  }, async (response) => {
+    onStart();
+    for await (const chunk of response) await write(chunk);
+  });
+}
+
+/** Ends the video, whoever started it. Returns { stopped }, false if there was none. */
+export function stopVideo(address) {
+  return send(address, { method: 'POST', path: '/api/v1/video/stop', timeout: TIMEOUT_MS.query }, readJson);
 }

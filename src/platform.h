@@ -97,10 +97,26 @@ bool platformActionFinished(ActionResult* out_result, const char** out_stage);
 
 /* Shows a short card above the game or the HOME menu, without waiting for it. A
  * failure is only logged. Copies both texts. The second one can have **bold** and
- * *italic* words. */
+ * *italic* words. Do not call it during a video, which uses the same
+ * memory. */
 void platformNotify(const char* title, const char* text);
 
 /* Returns a fresh JPEG in memory without accessing the Album. On failure,
  * message says why and needs no JSON escaping. */
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size);
+
+/* ----- Video -----
+ * Prepare runs on the server's thread. The rest runs on the video's thread, with one
+ * capture at a time. */
+
+/* Ends the cards, which use the memory that a capture needs. */
+void platformVideoPrepare(void);
+/* On failure, message says why and needs no JSON escaping, and Close must not be called. */
+bool platformVideoOpen(char* message, size_t message_size);
+void platformVideoClose(void);
+/* Asks for a frame. After a success, call Finish exactly once. */
+bool platformVideoBegin(void);
+/* Returns the NV12 frame, laid out as encode_jpeg.h says, or NULL. The last two frames
+ * stay readable until the next Finish. */
+const uint8_t* platformVideoFinish(void);

@@ -10,8 +10,9 @@
 /* A plugin has no services until HEN hands them over, so libounce's default
  * application setup must not run. */
 u32 __nx_applet_type = AppletType_None;
-/* Holds the sockets' transfer memory and one screenshot. */
-size_t __nx_heap_size = 0x400000;
+/* Holds the sockets' transfer memory and either one screenshot or two video frames.
+ * capture_nx.c needs a multiple of 2 MB. */
+size_t __nx_heap_size = 0x600000;
 
 void __appInit(void) {}
 void __appExit(void) {}
@@ -30,7 +31,7 @@ static Result rejectCommand(u32 command_id, const void* input, size_t input_size
 }
 
 /* libounce's default transfer memory (0x234000) leaves too little of the heap above
- * for a screenshot. */
+ * for a screenshot or a video. */
 static const SocketInitConfig g_socket_config = {
     .tcp_tx_buf_size = 0x8000,
     .tcp_rx_buf_size = 0x10000,
@@ -39,7 +40,8 @@ static const SocketInitConfig g_socket_config = {
     .udp_tx_buf_size = 0x2400,
     .udp_rx_buf_size = 0xA500,
     .sb_efficiency = 4,
-    .num_bsd_sessions = 1,
+    // A call can wait for the network, and each one holds a session: the server's and the video's.
+    .num_bsd_sessions = 3,
     .bsd_service_type = BsdServiceType_System,
 };
 

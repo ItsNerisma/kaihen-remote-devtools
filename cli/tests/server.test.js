@@ -1,7 +1,7 @@
 // Runs the command line against the plugin's own HTTP server, built for the PC
 // by "make test". Without HOST_SERVER these tests are skipped.
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
@@ -67,10 +67,10 @@ async function exchange(port, ...chunks) {
 }
 
 /** Runs the real command line in the `cwd` folder. */
-function run(port, args, cwd) {
+function run(port, args, cwd, env = process.env) {
   return new Promise((resolve) => {
     execFile(process.execPath, [cli, ...args, '--json', '--console', `127.0.0.1:${port}`],
-      { cwd, maxBuffer: 1 << 24 }, (error, stdout, stderr) =>
+      { cwd, env, maxBuffer: 1 << 24 }, (error, stdout, stderr) =>
         resolve({ code: error?.code ?? 0, body: JSON.parse(stdout), stderr }));
   });
 }
@@ -415,4 +415,111 @@ test('a plugin that does not come back after restarting has an unknown result', 
   });
   assert.equal(code, 3);
   assert.equal(JSON.parse(output).error.code, 'unknown_result');
+});
+
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+const videoOptions = { ...options, skip: options.skip || (!hasFfmpeg && 'FFmpeg is not installed') };
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Keeps the recordings of the test apart from the user's. */
+function videoCommand({ port, pc }) {
+  const state = join(pc, 'state');
+  return {
+    folder: join(state, 'kaihen-remote-devtools', 'video'),
+    video: (args, env = {}) =>
+      run(port, ['video', ...args], pc, { ...process.env, XDG_STATE_HOME: state, ...env }),
+  };
+}
+
+function probe(path) {
+  const text = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries',
+    'stream=codec_name,width,height,r_frame_rate,nb_read_frames', '-of', 'json', path]);
+  return JSON.parse(text).streams;
+}
+
+test('video records while other commands run', videoOptions, async (t) => {
+  const server = await startServer(t);
+  const { port, sd, pc } = server;
+  const { folder, video } = videoCommand(server);
+  assert.equal((await video(['start'])).code, 0);
+  await pause(1000);
+  assert.ok((await list(port)).body.plugins.length > 0);
+  assert.equal((await run(port, ['start', 'stopped'])).code, 0);
+  assert.equal(existsSync(join(sd, 'notifications.txt')), false);
+  assert.equal((await run(port, ['screenshot'], pc)).body.error.code, 'video_running');
+  assert.equal((await video(['start'])).body.error.code, 'video_running');
+  // A second PC has no recording of its own, but the console is still busy.
+  const other = await video(['start'], { XDG_STATE_HOME: join(pc, 'other') });
+  assert.equal(other.body.error.code, 'video_running');
+
+  // A bad destination does not end the recording.
+  put(pc, 'taken.mp4', 'mine');
+  assert.equal((await video(['stop', 'taken.mp4'])).body.error.code, 'file_exists');
+  assert.equal(existsSync(join(folder, 'result.json')), false);
+
+  const { code, body } = await video(['stop', 'clip.mp4']);
+  assert.equal(code, 0);
+  assert.equal(body.complete, true);
+  assert.ok(body.missed > 0, 'the late and the noisy frames are missing');
+  const [stream, ...others] = probe(join(pc, 'clip.mp4'));
+  assert.deepEqual(others, []);
+  assert.deepEqual([stream.codec_name, stream.width, stream.height, stream.r_frame_rate], ['h264', 1920, 1080, '30/1']);
+  assert.equal(Number(stream.nb_read_frames), body.frames + body.missed);
+  assert.equal(body.seconds, (body.frames + body.missed) / 30);
+  assert.ok(body.seconds > 1);
+  assert.equal(existsSync(folder), false);
+
+  // The console is free again.
+  assert.equal((await run(port, ['screenshot', 'after.jpg'], pc)).code, 0);
+  await run(port, ['stop', 'stopped']);
+  assert.match(readFileSync(join(sd, 'notifications.txt'), 'utf8'), /stopped/);
+});
+
+test('video --60fps records in 720p, under a dated name', videoOptions, async (t) => {
+  const server = await startServer(t);
+  const { video } = videoCommand(server);
+  assert.equal((await video(['start', '--60fps'])).body.mode, '720p60');
+  await pause(500);
+  const { body } = await video(['stop']);
+  assert.match(body.path, /video-\d{8}-\d{6}\.mp4$/);
+  const [stream] = probe(body.path);
+  assert.deepEqual([stream.width, stream.height, stream.r_frame_rate], [1280, 720, '60/1']);
+});
+
+test('video keeps what arrived before a lost connection', videoOptions, async (t) => {
+  const server = await startServer(t);
+  const { video } = videoCommand(server);
+  await video(['start']);
+  await pause(700);
+  server.child.kill('SIGTERM');
+  await server.exited;
+  const { code, body, stderr } = await video(['stop', 'cut.mp4']);
+  assert.equal(code, 3);
+  assert.equal(body.complete, false);
+  assert.match(stderr, /the end is missing/);
+  assert.ok(Number(probe(join(server.pc, 'cut.mp4'))[0].nb_read_frames) > 5);
+});
+
+test('video keeps the recording when FFmpeg is missing', videoOptions, async (t) => {
+  const server = await startServer(t);
+  const { video } = videoCommand(server);
+  const noFfmpeg = { PATH: server.pc };
+  assert.equal((await video(['start'], noFfmpeg)).body.error.code, 'ffmpeg_missing');
+  await video(['start']);
+  await pause(300);
+  assert.equal((await video(['stop', 'clip.mp4'], noFfmpeg)).body.error.code, 'ffmpeg_failed');
+  assert.equal(existsSync(join(server.pc, 'clip.mp4')), false);
+  assert.equal((await video(['stop', 'clip.mp4'])).code, 0);
+});
+
+test('video reports a refused capture and leaves nothing behind', videoOptions, async (t) => {
+  const server = await startServer(t);
+  const { folder, video } = videoCommand(server);
+  put(server.sd, 'no-video', '');
+  const { code, body } = await video(['start']);
+  assert.equal(code, 1);
+  assert.equal(body.error.code, 'capture_failed');
+  assert.equal(existsSync(folder), false);
+  assert.equal((await video(['stop'])).body.error.code, 'no_video');
+  assert.equal((await video(['pause'])).code, 2);
 });

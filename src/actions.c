@@ -6,6 +6,7 @@
 
 #include "platform.h"
 #include "sw2log.h"
+#include "video.h"
 
 /* kaiHEN waits for a game launch, for the old process and for the new one in
  * turn. cli/src/console.js waits longer than this. */
@@ -153,6 +154,9 @@ static void sendRestarting(Connection* connection, uint64_t process_id) {
 }
 
 static void notifyChange(const char* name, PluginAction action, PluginState previous_state) {
+    if (videoIsRecording()) {
+        return;
+    }
     const char* change = "started";
     if (action == PluginAction_Stop) {
         change = "stopped";

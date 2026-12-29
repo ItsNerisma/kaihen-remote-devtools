@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,13 +14,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "encode_jpeg.h"
 #include "platform.h"
 #include "server.h"
 
 #define OWN_PROCESS_ID 100
 #define FREE_SPACE_BYTES (64ull * 1024 * 1024)
 
-static volatile sig_atomic_t g_exit;
+// Read by the video's threads too.
+static atomic_int g_exit;
 static int g_restarting;
 static bool g_full;
 static const char* g_root;
@@ -314,6 +317,57 @@ bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
     ((unsigned char*)out)[0] = 0xFF;
     *out_size = capacity;
     return true;
+}
+
+/* ----- Video ----- */
+
+/* A still picture, then a moving bar. The third frame is late, and one is too detailed
+ * for the plugin's buffer. */
+#define LATE_FRAME 2u
+#define NOISY_FRAME 6u
+static uint8_t g_frames[3][CAPTURE_NV12_BYTES];
+static unsigned g_frame;
+
+void platformVideoPrepare(void) {
+}
+
+bool platformVideoOpen(char* message, size_t message_size) {
+    // Simulates a console that refuses the capture.
+    char path[4096];
+    if (access(hostPath(path, "/no-video"), F_OK) == 0) {
+        snprintf(message, message_size, "Opening gsv:t failed (0x1).");
+        return false;
+    }
+    g_frame = 0;
+    return true;
+}
+
+void platformVideoClose(void) {
+}
+
+bool platformVideoBegin(void) {
+    uint8_t* nv12 = g_frames[g_frame % 3];
+    if (g_frame == NOISY_FRAME) {
+        for (size_t i = 0; i < CAPTURE_NV12_BYTES; i++) {
+            nv12[i] = (uint8_t)rand();
+        }
+        return true;
+    }
+    memset(nv12, 64, CAPTURE_Y_BYTES);
+    memset(nv12 + CAPTURE_Y_BYTES, 128, CAPTURE_NV12_BYTES - CAPTURE_Y_BYTES);
+    const unsigned x = g_frame < 4 ? 0 : g_frame * 12 % 1800;
+    for (unsigned y = 0; y < CAPTURE_HEIGHT; y++) {
+        memset(nv12 + y * CAPTURE_STRIDE_BYTES + x, 202, 120);
+    }
+    return true;
+}
+
+const uint8_t* platformVideoFinish(void) {
+    const unsigned n = g_frame++;
+    if (n == LATE_FRAME) {
+        platformSleepMs(180);
+    }
+    return g_frames[n % 3];
 }
 
 int main(int argc, char** argv) {

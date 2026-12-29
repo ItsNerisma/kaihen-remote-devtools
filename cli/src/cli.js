@@ -6,7 +6,8 @@ import { resolveAddress, saveAddress } from './config.js';
 import { captureScreen, deleteFile, downloadFile, runPluginAction, uploadFile } from './console.js';
 import { CliError, ExitCode, usageError } from './errors.js';
 import { mergeInventory } from './inventory.js';
-import { openForUpload, saveFile, screenshotName, sdDestination } from './local-files.js';
+import { datedName, openForUpload, saveFile, sdDestination } from './local-files.js';
+import { discardRecording, encodeRecording, endRecording, findRecording, startRecording } from './video.js';
 
 const HELP = `Usage: khtools <command> [options]
        kaihen-remote-devtools <command> [options]
@@ -28,11 +29,17 @@ Files:
                                Refuses /Nintendo
   screenshot [dest]            Save a new 1080p JPEG directly to the PC, without using the Album
 
+Video (needs FFmpeg on the PC):
+  video start                  Record the screen without sound, in 1080p at 30 FPS. Other commands
+                               still work meanwhile, except screenshot
+  video stop [dest]            Stop recording and save an MP4, in the current folder by default
+
 Setup:
   config address <host>        Save the console address
 
 Options:
-  --overwrite                  Let upload, download or screenshot replace an existing file
+  --overwrite                  Let upload, download, screenshot or video stop replace an existing file
+  --60fps                      Let video start record in 720p at 60 FPS
   -r, --recursive              Let delete remove a folder and everything in it
   --console <host[:port]>      Use this console once, instead of KAIHEN_CONSOLE or the saved address
   --json                       Write the result as JSON on standard output
@@ -182,9 +189,36 @@ async function remove(args, options, io) {
 async function screenshot(args, options, io) {
   if (args.length > 1) throw usageError('Expected "screenshot [dest]".');
   const address = await resolveAddress(io.env, options.console);
-  const { path, size } = await saveFile(args[0], screenshotName(new Date()), options.overwrite,
+  const { path, size } = await saveFile(args[0], datedName('screenshot', 'jpg', new Date()), options.overwrite,
     (write) => captureScreen(address, write));
   return report(io, options, { path, size }, `Saved ${path} (${size} bytes)`);
+}
+
+async function video(args, options, io) {
+  const [action, ...rest] = args;
+  if (action === 'start' && rest.length === 0) {
+    const address = await resolveAddress(io.env, options.console);
+    const mode = options['60fps'] ? '720p60' : '1080p30';
+    await startRecording(io.env, address, mode);
+    return report(io, options, { mode }, 'Recording. Use "khtools video stop" to save the video.');
+  }
+  if (action !== 'stop' || rest.length > 1) {
+    throw usageError('Expected "video start" or "video stop [dest]".');
+  }
+  const recording = await findRecording(io.env);
+  // Checks the destination first, so that a mistake does not end the recording.
+  const { path, ...result } = await saveFile(rest[0],
+    datedName('video', 'mp4', new Date(recording.startedAt)), options.overwrite,
+    async (_, partPath) => {
+      await endRecording(recording);
+      if (!options.json) io.stderr.write('Creating the MP4...\n');
+      return encodeRecording(io.env, recording, partPath);
+    });
+  await discardRecording(recording);
+  report(io, options, { path, ...result }, `Saved ${path} (${result.seconds.toFixed(1)} s, ${result.size} bytes)`);
+  if (result.complete) return ExitCode.success;
+  io.stderr.write('Warning: the connection was lost during the recording, so the end is missing.\n');
+  return ExitCode.incomplete;
 }
 
 async function config(args, options, io) {
@@ -210,6 +244,7 @@ const COMMANDS = {
   download,
   delete: remove,
   screenshot,
+  video,
   config,
 };
 
@@ -223,6 +258,7 @@ async function dispatch(argv, io) {
         console: { type: 'string' },
         json: { type: 'boolean' },
         overwrite: { type: 'boolean', default: false },
+        '60fps': { type: 'boolean', default: false },
         recursive: { type: 'boolean', short: 'r', default: false },
         help: { type: 'boolean', short: 'h' },
       },

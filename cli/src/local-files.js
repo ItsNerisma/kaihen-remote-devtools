@@ -53,8 +53,9 @@ export async function openForUpload(path) {
 }
 
 /**
- * Creates a file from what `produce(write)` writes. The file appears under its
- * name only when it is complete, and a failure leaves any previous one intact.
+ * Creates a file from what `produce(write, partPath)` writes, either with `write` or
+ * directly to `partPath`. The file appears under its name only when it is complete,
+ * and a failure leaves any previous one intact.
  * `destination` may be a folder, or undefined for the current one.
  */
 export async function saveFile(destination, defaultName, overwrite, produce) {
@@ -73,7 +74,7 @@ export async function saveFile(destination, defaultName, overwrite, produce) {
   let handle;
   try {
     handle = await open(partPath, 'wx');
-    const result = await produce((chunk) => handle.writeFile(chunk));
+    const result = await produce((chunk) => handle.writeFile(chunk), partPath);
     await handle.close();
     if (overwrite) {
       await rename(partPath, path);
@@ -107,8 +108,9 @@ export function sdDestination(sdPath, localPath) {
   return sdPath.endsWith('/') ? sdPath + basename(localPath) : sdPath;
 }
 
-export function screenshotName(now) {
+/** Such as screenshot-20261229-094500.jpg. */
+export function datedName(prefix, extension, date) {
   const two = (value) => String(value).padStart(2, '0');
-  const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
-  return `screenshot-${day}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.jpg`;
+  const day = `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}`;
+  return `${prefix}-${day}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}.${extension}`;
 }

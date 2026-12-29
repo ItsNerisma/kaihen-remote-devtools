@@ -50,8 +50,7 @@ size_t encodeScreenshot(const uint8_t* nv12, size_t bytes, uint8_t* out, size_t 
 }
 
 VideoEncoder* openVideoEncoder(VideoMode mode) {
-    const size_t pixels = mode == MJPEG_720 ? VIDEO_WIDTH * VIDEO_HEIGHT :
-                          mode == DELTA_720 ? TILE_WIDTH * TILE_HEIGHT : 0;
+    const size_t pixels = mode == DELTA_720 ? TILE_WIDTH * TILE_HEIGHT : 0;
     VideoEncoder* encoder = malloc(sizeof(*encoder) + pixels * 3 / 2);
     if (encoder) {
         encoder->mode = mode;
@@ -109,8 +108,8 @@ static void write16(uint8_t* out, unsigned value) {
 /* Little endian: header size, optional JPEG header, then (tile index, size,
  * scan bytes) records. A restart resets the JPEG predictors between tiles,
  * so the PC can splice in unchanged scans without another lossy encode. */
-static size_t encodeDelta(VideoEncoder* encoder, const uint8_t* nv12, const uint8_t* previous,
-                          uint8_t* out, size_t capacity) {
+size_t encodeVideoFrame(VideoEncoder* encoder, const uint8_t* nv12, const uint8_t* previous,
+                        uint8_t* out, size_t capacity) {
     if (capacity < 2) {
         return 0;
     }
@@ -165,16 +164,4 @@ static size_t encodeDelta(VideoEncoder* encoder, const uint8_t* nv12, const uint
         used += size + 4;
     }
     return used;
-}
-
-size_t encodeVideoFrame(VideoEncoder* encoder, const uint8_t* nv12, const uint8_t* previous,
-                        uint8_t* out, size_t capacity) {
-    if (encoder->mode != MJPEG_720) {
-        return encodeDelta(encoder, nv12, previous, out, capacity);
-    }
-    uint8_t* y = encoder->workspace;
-    uint8_t* uv = y + VIDEO_WIDTH * VIDEO_HEIGHT;
-    shrinkPlane(nv12, y, VIDEO_WIDTH, VIDEO_HEIGHT, 1);
-    shrinkPlane(nv12 + CAPTURE_Y_BYTES, uv, VIDEO_WIDTH, VIDEO_HEIGHT / 2, 2);
-    return encode(&encoder->jpeg, y, uv, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_WIDTH, out, capacity);
 }

@@ -8,7 +8,7 @@
 
 </div>
 
-Update and restart your plugins, take screenshots, transfer files and try [video capture](#experimental-video-capture), all from your PC's terminal.
+Update and restart your plugins, take screenshots, record videos and transfer files, all from your PC's terminal.
 
 There are two parts to install: a kaiHEN plugin that runs on the console, and `khtools`, the command that talks to it over your local network.
 
@@ -76,28 +76,20 @@ khtools screenshot
 
 You get a 1080p JPEG in the current folder, from a game or from the HOME menu. Overlays are included, but the cards of `khtools` close first, unless another plugin is drawing them. Nothing is added to the console's Album.
 
-### Experimental video capture
+### Record a video
 
-You can record ten seconds of the screen, without sound. `khtools` has no command for this yet: a separate test plugin, `vi2-video`, records, and a script saves the video on the PC.
-
-The plugin is not in the releases, so you need this repository and the [build tools](#build-from-source), plus FFmpeg on the PC. From the repository:
+You need [FFmpeg](https://ffmpeg.org/download.html) on the PC. Start recording, do what you want to show, then stop:
 
 ```sh
-make probe
-khtools upload build/probe/kaihen/plugins/vi2-video/vi2-video.nso /kaihen/plugins/vi2-video/ --overwrite
-khtools start vi2-video
-node tests/record-probe.mjs my-recording --1080p
-khtools stop vi2-video
+khtools video start
+khtools video stop my-video.mp4
 ```
 
-The video is saved as `my-recording/home.mp4`. Use a new folder each time.
+The video is in 1080p at 30 FPS, without sound. For smoother movement, `khtools video start --60fps` records in 720p at 60 FPS.
 
-| Option | Video |
-| --- | --- |
-| `--1080p` | 1080p at 30 FPS |
-| `--60fps` | 720p at 60 FPS |
+You can update and restart plugins while you record, but not take a screenshot, and the cards of `khtools` do not appear. The PC receives the video in the background, so you can close the terminal. If the connection is lost, `video stop` still saves what arrived before.
 
-Both have only been measured on the HOME menu, not in commercial games. While it runs, `vi2-video` listens on port 8890, also without a password.
+Recording has been tested on the HOME menu, not yet in a commercial game.
 
 ### Copy any other file
 
@@ -142,6 +134,8 @@ If the new build crashes, put a working NSO back on the SD card from your PC.
 | `download <sd-path> [dest]` | Copies a file from the SD card |
 | `delete <sd-path>` | Deletes a file or an empty folder. Add `--recursive` for a full one |
 | `screenshot [dest]` | Saves the console's screen as a JPEG |
+| `video start` | Starts recording the screen |
+| `video stop [dest]` | Stops recording and saves an MP4 |
 | `config address <host>` | Saves the console's address |
 
 Without `[dest]`, files land in the current folder. `upload` and `delete` refuse to touch `/Nintendo`.
@@ -149,6 +143,7 @@ Without `[dest]`, files land in the current folder. `upload` and `delete` refuse
 | Option | What it does |
 | --- | --- |
 | `--overwrite` | Replaces the file if it already exists |
+| `--60fps` | Makes `video start` record in 720p at 60 FPS |
 | `--recursive`, `-r` | Makes `delete` remove a folder and everything in it |
 | `--console <host[:port]>` | Uses another console for this command |
 | `--json` | Prints the result as JSON |
@@ -165,7 +160,7 @@ Set `KAIHEN_CONSOLE` to choose the console for a whole script, and check the exi
 | `2` | Incorrect usage |
 | `3` | Incomplete or unknown result: check before trying again |
 
-The console handles one command at a time, so a long transfer delays the others.
+The console handles one command at a time, so a long transfer delays the others. A video does not.
 
 ## Troubleshooting
 
@@ -195,7 +190,7 @@ make test
 
 ## Credits
 
-- **[OunceDVR](https://github.com/calbeeb/OunceDVR)**, by calbeeb and its contributors: screenshots and video capture are built on it. The code that reads the console's screen is adapted from OunceDVR, and the JPEG encoder is theirs. OunceDVR itself thanks [rushinzz](https://github.com/rushinzz) for improving the capture method. [MIT license](third_party/ouncedvr/LICENSE).
+- **[OunceDVR](https://github.com/calbeeb/OunceDVR)**, by calbeeb and its contributors: screenshots and videos are built on it. The code that reads the console's screen is adapted from OunceDVR, the JPEG encoder is theirs, and so is the idea of sending only the parts of the image that change. OunceDVR itself thanks [rushinzz](https://github.com/rushinzz) for improving the capture method. [MIT license](third_party/ouncedvr/LICENSE).
 - **[sw2-notify-lib](https://github.com/ItsNerisma/sw2-notify-lib)** draws the notifications. [MIT license](third_party/sw2-notify-lib/LICENSE), with its own [third-party licenses](third_party/sw2-notify-lib/THIRD_PARTY_LICENSES.md).
 - **[kaiHEN](https://github.com/ouncebrew/kaihen)** runs the plugin and manages the others.
 

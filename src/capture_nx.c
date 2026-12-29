@@ -10,9 +10,6 @@
 #include "notifications_nx.h"
 #include "platform.h"
 #include "sw2log.h"
-#ifdef VI2_PROBE
-#include "video_probe.h"
-#endif
 
 #define SLOT_COUNT 3u
 #define USER_BYTES 0x100000u
@@ -53,11 +50,10 @@ typedef struct {
     Handle release_event;
     Handle user_memory;
     Surface surfaces[SLOT_COUNT];
-#ifdef VI2_PROBE
+    /* For a video only. */
     u32 next_slot;
     u64 last_timestamp;
     GsvNativeSync pending;
-#endif
     bool target_registered;
     bool streaming;
     u8* extra;
@@ -67,8 +63,9 @@ typedef struct {
 
 extern char* fake_heap_end;
 
-/* The server serializes requests. Borrow the pages beyond newlib's heap only
- * while capturing, never handing malloc pages still mapped by GSV. */
+/* A video excludes screenshots and cards, so there is one borrower at a time. Borrow
+ * the pages beyond newlib's heap only while capturing, never handing malloc pages
+ * still mapped by GSV. */
 static Result borrowPages(Capture* c) {
     u64 base;
     Result rc = svcGetInfo(&base, InfoType_HeapRegionAddress, CUR_PROCESS_HANDLE, 0);
@@ -334,9 +331,10 @@ bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
     return true;
 }
 
-#ifdef VI2_PROBE
-static bool beginVideoFrame(void* source) {
-    Capture* c = source;
+static Capture g_video;
+
+bool platformVideoBegin(void) {
+    Capture* c = &g_video;
     Result rc = requestFrame(c, c->next_slot, &c->pending);
     if (R_FAILED(rc)) {
         logLine("video: %s rc=0x%08x slot=%u", c->step, (unsigned)rc, (unsigned)c->next_slot);
@@ -344,8 +342,8 @@ static bool beginVideoFrame(void* source) {
     return R_SUCCEEDED(rc);
 }
 
-static const uint8_t* finishVideoFrame(void* source) {
-    Capture* c = source;
+const uint8_t* platformVideoFinish(void) {
+    Capture* c = &g_video;
     const u32 slot = c->next_slot;
     u64 timestamp = 0;
     Result rc = finishFrame(c, slot, &c->pending, &timestamp);
@@ -373,23 +371,31 @@ static const uint8_t* finishVideoFrame(void* source) {
     return pixels;
 }
 
-void sendVideoProbe(Connection* connection, const HttpRequest* request) {
-    Capture c = {0};
-    Result rc = startCapture(&c);
+void platformVideoPrepare(void) {
+    notificationsClear();
+}
+
+bool platformVideoOpen(char* message, size_t message_size) {
+    Capture* c = &g_video;
+    memset(c, 0, sizeof(*c));
+    Result rc = startCapture(c);
     if (R_SUCCEEDED(rc)) {
         // Discard the first frame just as for still captures.
-        rc = captureFrame(&c, 0, &c.last_timestamp);
-        c.next_slot = 1;
+        rc = captureFrame(c, 0, &c->last_timestamp);
+        c->next_slot = 1;
     }
-    bool complete = false;
-    if (R_FAILED(rc)) {
-        logLine("video: %s rc=0x%08x", c.step, (unsigned)rc);
-        connectionSendError(connection, "503 Service Unavailable", "capture_failed", c.step);
-    } else {
-        VideoSource source = {&c, beginVideoFrame, finishVideoFrame};
-        complete = streamVideo(connection, source, request);
+    if (R_SUCCEEDED(rc)) {
+        return true;
     }
-    const Result cleanup = closeCapture(&c);
-    logLine("video: complete=%d cleanup=0x%08x", complete, (unsigned)cleanup);
+    logLine("video: %s rc=0x%08x", c->step, (unsigned)rc);
+    snprintf(message, message_size, "%s failed (0x%08x).", c->step, (unsigned)rc);
+    platformVideoClose();
+    return false;
 }
-#endif
+
+void platformVideoClose(void) {
+    const Result rc = closeCapture(&g_video);
+    if (R_FAILED(rc)) {
+        logLine("video: cleanup rc=0x%08x", (unsigned)rc);
+    }
+}
