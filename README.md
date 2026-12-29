@@ -4,11 +4,11 @@
 
 **Minimal remote devtools to ease the development on Switch 2**
 
-[Install](#install) · [Everyday use](#everyday-use) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source)
+[Install](#install) · [Everyday use](#everyday-use) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Credits](#credits)
 
 </div>
 
-Update and restart your plugins, take screenshots and transfer files, all from your PC's terminal.
+Update and restart your plugins, take screenshots, transfer files and try [video capture](#experimental-video-capture), all from your PC's terminal.
 
 There are two parts to install: a kaiHEN plugin that runs on the console, and `khtools`, the command that talks to it over your local network.
 
@@ -75,6 +75,29 @@ khtools screenshot
 ```
 
 You get a 1080p JPEG in the current folder, from a game or from the HOME menu. Overlays are included, but the cards of `khtools` close first, unless another plugin is drawing them. Nothing is added to the console's Album.
+
+### Experimental video capture
+
+You can record ten seconds of the screen, without sound. `khtools` has no command for this yet: a separate test plugin, `vi2-video`, records, and a script saves the video on the PC.
+
+The plugin is not in the releases, so you need this repository and the [build tools](#build-from-source), plus FFmpeg on the PC. From the repository:
+
+```sh
+make probe
+khtools upload build/probe/kaihen/plugins/vi2-video/vi2-video.nso /kaihen/plugins/vi2-video/ --overwrite
+khtools start vi2-video
+node tests/record-probe.mjs my-recording --1080p
+khtools stop vi2-video
+```
+
+The video is saved as `my-recording/home.mp4`. Use a new folder each time.
+
+| Option | Video |
+| --- | --- |
+| `--1080p` | 1080p at 30 FPS |
+| `--60fps` | 720p at 60 FPS |
+
+Both have only been measured on the HOME menu, not in commercial games. While it runs, `vi2-video` listens on port 8890, also without a password.
 
 ### Copy any other file
 
@@ -170,22 +193,12 @@ To test both parts on the PC, with a C compiler and Node.js:
 make test
 ```
 
-### Experimental video capture
+## Credits
 
-`khtools` cannot record video yet. A separate test plugin, `vi2-video`, records ten seconds without sound. You need FFmpeg on the PC. The plugin listens on port 8890, also without a password.
-
-```sh
-make probe
-khtools upload build/probe/kaihen/plugins/vi2-video/vi2-video.nso /kaihen/plugins/vi2-video/ --overwrite
-khtools start vi2-video
-node tests/record-probe.mjs my-recording --1080p
-khtools stop vi2-video
-```
-
-The video is saved as `my-recording/home.mp4`. Use a new folder each time. `--1080p` records at 30 FPS, and `--60fps` records in 720p at 60 FPS. Both have only been measured on the HOME menu, not in commercial games.
+- **[OunceDVR](https://github.com/calbeeb/OunceDVR)**, by calbeeb and its contributors: screenshots and video capture are built on it. The code that reads the console's screen is adapted from OunceDVR, and the JPEG encoder is theirs. OunceDVR itself thanks [rushinzz](https://github.com/rushinzz) for improving the capture method. [MIT license](third_party/ouncedvr/LICENSE).
+- **[sw2-notify-lib](https://github.com/ItsNerisma/sw2-notify-lib)** draws the notifications. [MIT license](third_party/sw2-notify-lib/LICENSE), with its own [third-party licenses](third_party/sw2-notify-lib/THIRD_PARTY_LICENSES.md).
+- **[kaiHEN](https://github.com/ouncebrew/kaihen)** runs the plugin and manages the others.
 
 ## License
 
 [MIT](LICENSE)
-
-The JPEG encoder comes from [OunceDVR](https://github.com/calbeeb/OunceDVR), also under the [MIT license](third_party/ouncedvr/LICENSE). The notifications come from [sw2-notify-lib](https://github.com/ItsNerisma/sw2-notify-lib), under the [MIT license](third_party/sw2-notify-lib/LICENSE) too, with its own [third-party licenses](third_party/sw2-notify-lib/THIRD_PARTY_LICENSES.md).
