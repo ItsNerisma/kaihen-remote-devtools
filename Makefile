@@ -6,7 +6,7 @@ ELF2NSO := $(DEVKITPRO)/tools/bin/elf2nso
 .DEFAULT_GOAL := all
 include $(SDK)/switch2_cpu.mk
 
-# A copy of sw2-notify-lib 81a1d24, without its examples and tests.
+# A copy of sw2-notify-lib da652e7, without its examples and tests.
 include third_party/sw2-notify-lib/notify.mk
 
 # libkaihen must provide pluginServiceAcceptExit, which 20261201.1 lacks.

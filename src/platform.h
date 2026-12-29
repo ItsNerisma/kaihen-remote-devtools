@@ -96,7 +96,8 @@ bool platformActionFinished(ActionResult* out_result, const char** out_stage);
 /* ----- Screen ----- */
 
 /* Shows a short card above the game or the HOME menu, without waiting for it. A
- * failure is only logged. Copies both texts. */
+ * failure is only logged. Copies both texts. The second one can have **bold** and
+ * *italic* words. */
 void platformNotify(const char* title, const char* text);
 
 /* Returns a fresh JPEG in memory without accessing the Album. On failure,

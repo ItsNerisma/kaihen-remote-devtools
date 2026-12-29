@@ -318,13 +318,13 @@ test('plugin actions report the state they observe', options, async (t) => {
 
   // One card for each observed change, none for a refusal or a state already reached.
   assert.deepEqual(readFileSync(join(sd, 'notifications.txt'), 'utf8').trim().split('\n'), [
-    'khtools: stopped started',
-    'khtools: stopped restarted',
-    'khtools: stopped stopped',
-    'khtools: stopped started',
-    'khtools: stopped killed',
-    'khtools: stuck killed',
-    'khtools: slow-ready started',
+    'khtools: **stopped** started',
+    'khtools: **stopped** restarted',
+    'khtools: **stopped** stopped',
+    'khtools: **stopped** started',
+    'khtools: **stopped** killed',
+    'khtools: **stuck** killed',
+    'khtools: **slow-ready** started',
   ]);
 });
 

@@ -39,6 +39,7 @@ void platformNotify(const char* title, const char* text) {
         .text = text,
         .icon_rgba = g_icon,
         .icon_size_px = ICON_SIZE_PX,
+        .markdown = true,
     });
     if (id == 0) {
         logLine("notify: refused \"%s: %s\"", title, text);

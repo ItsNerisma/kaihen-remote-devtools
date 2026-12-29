@@ -162,7 +162,7 @@ static void notifyChange(const char* name, PluginAction action, PluginState prev
         change = "restarted";
     }
     char text[PLUGIN_NAME_SIZE + 16];
-    snprintf(text, sizeof(text), "%s %s", name, change);
+    snprintf(text, sizeof(text), "**%s** %s", name, change);
     platformNotify("khtools", text);
 }
 
