@@ -1,6 +1,7 @@
 #include <switch.h>
 #include <kaihen/plugin.h>
 
+#include "notifications_nx.h"
 #include "platform.h"
 #include "platform_nx.h"
 #include "server.h"
@@ -78,6 +79,7 @@ static Result runUntilExitRequest(PluginService* service, Handle ready_event) {
         serverRun(SERVER_DEFAULT_PORT);
         socketExit();
     }
+    notificationsExit();
     logLine("%s exiting", logName());
     return 0;
 }

@@ -6,20 +6,27 @@ ELF2NSO := $(DEVKITPRO)/tools/bin/elf2nso
 .DEFAULT_GOAL := all
 include $(SDK)/switch2_cpu.mk
 
+# A copy of sw2-notify-lib 81a1d24, without its examples and tests.
+include third_party/sw2-notify-lib/notify.mk
+
 # libkaihen must provide pluginServiceAcceptExit, which 20261201.1 lacks.
 PORTLIB := $(DEVKITPRO)/portlibs/switch2
 PLUGIN_LIB := $(PORTLIB)/lib/libkaihen_plugin.a
 
 CFLAGS := $(SWITCH2_CPU) -mtp=soft -fPIE -O2 -Wall -Wextra -Werror \
           -ffunction-sections -fdata-sections -D__SWITCH__ -D__SWITCH2__ \
-          -Isrc -Ithird_party/ouncedvr -I$(SDK)/include -I$(PORTLIB)/include
+          -Isrc -Ithird_party/ouncedvr -I$(SDK)/include -I$(PORTLIB)/include \
+          $(SW2NOTIFY_CFLAGS)
 
 # HEN needs the folder and the NSO to share this name. The logger also reads it
 # from the binary: logs go to /switch/$(NAME)/logs/.
 NAME := kaihen-remote-devtools
 SHARED_SOURCES := src/server.c src/connection.c src/http.c src/inventory.c src/files.c \
                   src/actions.c src/sw2log.c
-SOURCES := src/main.c src/platform_nx.c src/capture_nx.c src/encode_jpeg.c $(SHARED_SOURCES)
+SOURCES := src/main.c src/platform_nx.c src/capture_nx.c src/encode_jpeg.c \
+           src/notifications_nx.c $(SHARED_SOURCES)
+ICON := assets/lulu-40x40.rgba
+LIBS := $(SW2NOTIFY_LIB) $(PLUGIN_LIB) -L$(SDK)/lib -lounce_core -lm
 HEADERS := $(wildcard src/*.h)
 PLUGIN := build/kaihen/plugins/$(NAME)/$(NAME).nso
 
@@ -41,10 +48,11 @@ check:
 # Keep the experimental plugin out of the release SD tree.
 probe: $(PROBE_NSO)
 
-build/probe/$(PROBE).elf: $(PROBE_SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(PLUGIN_LIB) Makefile
+build/probe/$(PROBE).elf: $(PROBE_SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(ICON) \
+    $(SW2NOTIFY_LIB) $(SW2NOTIFY_HEADERS) $(PLUGIN_LIB) Makefile
 	mkdir -p $(@D)
 	$(CC) $(PROBE_FLAGS) -specs=$(SDK)/switch.specs -Wl,--nx-module-name=$(PROBE) \
-	    $(PROBE_SOURCES) $(PLUGIN_LIB) -L$(SDK)/lib -lounce_core -o $@
+	    $(PROBE_SOURCES) $(LIBS) -o $@
 
 $(PROBE_NSO): build/probe/$(PROBE).elf
 	mkdir -p $(@D)
@@ -82,14 +90,15 @@ test: $(HOST_SERVER) build/host/test-jpeg build/host/test-video-sender
 	build/host/test-video-sender
 	cd cli && HOST_SERVER=$(abspath $(HOST_SERVER)) npm test
 
-build/$(NAME).elf: $(SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(PLUGIN_LIB) Makefile
+build/$(NAME).elf: $(SOURCES) $(HEADERS) third_party/ouncedvr/nv12_jpeg.h $(ICON) \
+    $(SW2NOTIFY_LIB) $(SW2NOTIFY_HEADERS) $(PLUGIN_LIB) Makefile
 	mkdir -p build
 	$(CC) $(CFLAGS) -specs=$(SDK)/switch.specs -Wl,--nx-module-name=$(NAME) \
-	    $(SOURCES) $(PLUGIN_LIB) -L$(SDK)/lib -lounce_core -o $@
+	    $(SOURCES) $(LIBS) -o $@
 
 $(PLUGIN): build/$(NAME).elf
 	mkdir -p $(@D)
 	$(ELF2NSO) $< $@
 
 clean:
-	rm -rf build
+	rm -rf build $(SW2NOTIFY_DIR)/build

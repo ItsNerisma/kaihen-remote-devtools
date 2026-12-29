@@ -282,7 +282,7 @@ test('an action without an answer has an unknown result', options, async (t) => 
 });
 
 test('plugin actions report the state they observe', options, async (t) => {
-  const { port } = await startServer(t);
+  const { port, sd } = await startServer(t);
   const act = async (action, name) => {
     const { code, body, stderr } = await run(port, [action, name]);
     return { code, stderr, error: body.error?.code, already: body.already, active: body.active, pid: body.pid };
@@ -315,6 +315,17 @@ test('plugin actions report the state they observe', options, async (t) => {
   const slow = await act('start', 'slow-ready');
   assert.equal(slow.code, 0);
   assert.match(slow.stderr, /did not report that it was ready/);
+
+  // One card for each observed change, none for a refusal or a state already reached.
+  assert.deepEqual(readFileSync(join(sd, 'notifications.txt'), 'utf8').trim().split('\n'), [
+    'khtools: stopped started',
+    'khtools: stopped restarted',
+    'khtools: stopped stopped',
+    'khtools: stopped started',
+    'khtools: stopped killed',
+    'khtools: stuck killed',
+    'khtools: slow-ready started',
+  ]);
 });
 
 test('a screenshot is saved once, and a refusal saves nothing', options, async (t) => {

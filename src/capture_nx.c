@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "encode_jpeg.h"
+#include "notifications_nx.h"
 #include "platform.h"
 #include "sw2log.h"
 #ifdef VI2_PROBE
@@ -315,6 +316,7 @@ bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
     Capture capture = {0};
     *out_size = 0;
     size_t size = 0;
+    notificationsClear();
     const uint64_t start_ms = platformNowMs();
     Result rc = takeScreenshot(&capture, out, capacity, &size);
     const Result cleanup = closeCapture(&capture);

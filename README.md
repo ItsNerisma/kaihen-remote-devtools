@@ -58,6 +58,8 @@ khtools restart my-plugin
 
 If your plugin does not handle kaiHEN's exit requests, `restart` ends it at once.
 
+When `khtools` starts, stops, restarts or kills a plugin, a small card on the console's screen confirms it. Restarting kaihen-remote-devtools itself shows none.
+
 ### Download a log
 
 ```sh
@@ -72,7 +74,7 @@ The file lands in the current folder.
 khtools screenshot
 ```
 
-You get a 1080p JPEG in the current folder, from a game or from the HOME menu. Overlays are included, and nothing is added to the console's Album.
+You get a 1080p JPEG in the current folder, from a game or from the HOME menu. Overlays are included, but the cards of `khtools` close first, unless another plugin is drawing them. Nothing is added to the console's Album.
 
 ### Copy any other file
 
@@ -186,4 +188,4 @@ The video is saved as `my-recording/home.mp4`. Use a new folder each time. `--10
 
 [MIT](LICENSE)
 
-The JPEG encoder comes from [OunceDVR](https://github.com/calbeeb/OunceDVR), also under the [MIT license](third_party/ouncedvr/LICENSE).
+The JPEG encoder comes from [OunceDVR](https://github.com/calbeeb/OunceDVR), also under the [MIT license](third_party/ouncedvr/LICENSE). The notifications come from [sw2-notify-lib](https://github.com/ItsNerisma/sw2-notify-lib), under the [MIT license](third_party/sw2-notify-lib/LICENSE) too, with its own [third-party licenses](third_party/sw2-notify-lib/THIRD_PARTY_LICENSES.md).

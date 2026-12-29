@@ -152,6 +152,20 @@ static void sendRestarting(Connection* connection, uint64_t process_id) {
     connectionSendJson(connection, "200 OK", body, (size_t)size);
 }
 
+static void notifyChange(const char* name, PluginAction action, PluginState previous_state) {
+    const char* change = "started";
+    if (action == PluginAction_Stop) {
+        change = "stopped";
+    } else if (action == PluginAction_Kill) {
+        change = "killed";
+    } else if (previous_state != PluginState_Stopped) {
+        change = "restarted";
+    }
+    char text[PLUGIN_NAME_SIZE + 16];
+    snprintf(text, sizeof(text), "%s %s", name, change);
+    platformNotify("khtools", text);
+}
+
 static void runAction(Connection* connection, const char* name, PluginAction action) {
     PluginState state;
     uint64_t previous_id = 0;
@@ -162,6 +176,7 @@ static void runAction(Connection* connection, const char* name, PluginAction act
     if (settleFromState(connection, name, action, state, previous_id)) {
         return;
     }
+    const PluginState previous_state = state;
 
     const char* stage = "accepting the action";
     ActionResult result = platformBeginAction(name, action);
@@ -197,6 +212,7 @@ static void runAction(Connection* connection, const char* name, PluginAction act
         sendUnknownResult(connection, "kaiHEN reported success, but the plugin is not in the expected state.");
         return;
     }
+    notifyChange(name, action, previous_state);
     sendState(connection, false, state, process_id, result == ActionResult_Ok);
 }
 

@@ -290,6 +290,17 @@ FileResult platformCloseFile(void) {
 
 /* ----- Screen ----- */
 
+/* Keeps the cards in a file of the simulated SD card, for the tests to read. */
+void platformNotify(const char* title, const char* text) {
+    char path[4096];
+    FILE* file = fopen(hostPath(path, "/notifications.txt"), "a");
+    if (file == NULL) {
+        abort();
+    }
+    fprintf(file, "%s: %s\n", title, text);
+    fclose(file);
+}
+
 // Refuse the second request so the client must not reuse the first image.
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size) {
