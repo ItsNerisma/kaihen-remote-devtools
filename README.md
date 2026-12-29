@@ -89,8 +89,6 @@ The video is in 1080p at 30 FPS, without sound. For smoother movement, `khtools 
 
 You can update and restart plugins while you record, but not take a screenshot, and the cards of `khtools` do not appear. The PC receives the video in the background, so you can close the terminal. If the connection is lost, `video stop` still saves what arrived before.
 
-Recording has been tested on the HOME menu, not yet in a commercial game.
-
 ### Copy any other file
 
 `upload` and `download` work with any file on the SD card, not just plugins and logs:
