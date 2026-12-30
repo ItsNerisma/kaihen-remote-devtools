@@ -4,7 +4,7 @@
 
 `kaihen-remote-devtools` is another name for the same command. `khtools --help` prints a summary of every command.
 
-## Plugins
+## [Plugins](plugins.md)
 
 ```text
 khtools list
@@ -13,9 +13,7 @@ khtools start|stop|restart|kill <name>
 
 Manage kaiHEN plugins and update them from your PC.
 
-→ [Plugins](plugins.md)
-
-## Files
+## [Files](files.md)
 
 ```text
 khtools upload <file> <sd-path>
@@ -25,9 +23,7 @@ khtools delete <sd-path> [--recursive]
 
 Copy files to and from the SD card, or delete them.
 
-→ [Files](files.md)
-
-## Screen capture
+## [Screen capture](capture.md)
 
 ```text
 khtools screenshot [dest]
@@ -37,9 +33,7 @@ khtools video stop [dest]
 
 Save what the console displays, as a JPEG or an MP4.
 
-→ [Screen capture](capture.md)
-
-## Controller input
+## [Controller input](input.md)
 
 ```text
 khtools input <action>...
@@ -49,9 +43,7 @@ khtools input disconnect
 
 Drive the console with a virtual controller.
 
-→ [Controller input](input.md)
-
-## Memory
+## [Memory](memory.md)
 
 ```text
 khtools memory info <address>
@@ -62,9 +54,7 @@ khtools memory watch stop [dest]
 
 Read and watch the running application's memory.
 
-→ [Memory](memory.md)
-
-## CPU monitor
+## [CPU monitor](monitor.md)
 
 ```text
 khtools monitor [--interval <ms>] [--duration <ms>]
@@ -72,9 +62,7 @@ khtools monitor [--interval <ms>] [--duration <ms>]
 
 Watch the load of each CPU core.
 
-→ [CPU monitor](monitor.md)
-
-## Configuration and scripting
+## [Configuration and scripting](scripting.md)
 
 ```text
 khtools config address <host>
@@ -82,10 +70,6 @@ khtools config address <host>
 
 Choose the console, get JSON output and check exit codes.
 
-→ [Configuration and scripting](scripting.md)
-
-## Troubleshooting
+## [Troubleshooting](troubleshooting.md)
 
 Error messages, the plugin's log, and what to check when the console does not answer.
-
-→ [Troubleshooting](troubleshooting.md)
