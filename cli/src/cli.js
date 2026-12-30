@@ -4,10 +4,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { resolveAddress, saveAddress } from './config.js';
-import { captureScreen, deleteFile, disconnectInput, downloadFile, runPluginAction,
-  sendInputSequence, uploadFile } from './console.js';
+import { captureScreen, deleteFile, disconnectInput, downloadFile, readMemory,
+  readMemoryBytes, readMemoryInfo, runPluginAction, sendInputSequence,
+  uploadFile } from './console.js';
 import { CliError, ExitCode, usageError } from './errors.js';
 import { compileInput, encodeInput, readInputFile } from './input.js';
+import { MEMORY_HEXDUMP_MAX, MEMORY_READ_MAX, formatHexDump, parseInterval, parseU64, toHex } from './memory.js';
+import { discardMemoryWatch, startMemoryWatch, stopMemoryWatch } from './memory-watch.js';
 import { mergeInventory } from './inventory.js';
 import { datedName, openForUpload, saveFile, sdDestination } from './local-files.js';
 import { discardRecording, encodeRecording, endRecording, findRecording, startRecording } from './video.js';
@@ -37,6 +40,15 @@ Video (needs FFmpeg on the PC):
                                still work meanwhile, except screenshot
   video stop [dest]            Stop recording and save an MP4, in the current folder by default
 
+Memory:
+  memory info <address>        Show the application memory region that contains an address
+  memory read <address> <size> [dest]
+                               Read application code or data. Without dest, print a hexdump
+                               of up to 256 bytes; with dest, save up to 4 MiB
+  memory watch start --address <address> --size <size> [--interval <ms>]
+                               Sample a small region until "memory watch stop"
+  memory watch stop [dest]     Stop sampling and save the JSONL samples to the PC
+
 Input:
   input <action>...            Send a virtual controller sequence, for example "A 500 RIGHT" or
                                "hold:ZL LS_UP:1000 A release:ZL". Durations are in milliseconds
@@ -49,9 +61,13 @@ Setup:
   config address <host>        Save the console address
 
 Options:
-  --overwrite                  Let upload, download, screenshot or video stop replace an existing file
+  --overwrite                  Let upload, download, screenshot, memory read or video stop
+                               replace an existing file
   --60fps                      Let video start record in 720p at 60 FPS
   --file <path>                Read an input sequence from this text file
+  --address <address>          Memory address for memory watch start
+  --size <bytes>               Number of bytes for memory watch start
+  --interval <ms>              Sampling interval for memory watch
   -r, --recursive              Let delete remove a folder and everything in it
   --console <host[:port]>      Use this console once, instead of KAIHEN_CONSOLE or the saved address
   --json                       Write the result as JSON on standard output
@@ -65,7 +81,8 @@ An upload never starts or restarts a plugin. kaihen-remote-devtools cannot stop 
 "restart kaihen-remote-devtools" loads its new NSO.
 
 The console needs the kaihen-remote-devtools plugin. It listens on port 8888, without
-authentication: anyone on the local network can use it.
+authentication: anyone on the local network can use it. Memory commands read the running
+application through kaiHEN RO; heap memory is not readable.
 `;
 
 /** Names come from the console: keep them from sending terminal control sequences. */
@@ -233,6 +250,128 @@ async function video(args, options, io) {
   return ExitCode.incomplete;
 }
 
+function printMemoryInfo(io, options, info) {
+  if (options.json) {
+    io.stdout.write(`${JSON.stringify({ ok: true, ...info })}\n`);
+  } else {
+    const base = BigInt(info.base);
+    const size = BigInt(info.size);
+    io.stdout.write(`Address    : ${info.address}\nRegion     : ${info.base} - ${toHex(base + size - 1n)}\n`
+      + `Size       : ${info.size} bytes\nType       : ${info.type}\nPermissions: ${info.permissions}\n`
+      + `Readable   : ${info.readable ? 'yes' : 'no'}\n`);
+  }
+}
+
+async function memoryInfoAction(rest, options, io, commandName, readInfo) {
+  if (rest.length !== 1) throw usageError(`Expected "${commandName} <address>".`);
+  const address = parseU64(rest[0], 'address');
+  const consoleAddress = await resolveAddress(io.env, options.console);
+  printMemoryInfo(io, options, await readInfo(consoleAddress, toHex(address)));
+  return ExitCode.success;
+}
+
+async function memoryReadAction(rest, options, io, commandName, readBytes, readStream, defaultPrefix) {
+  if (rest.length < 2 || rest.length > 3) {
+    throw usageError(`Expected "${commandName} <address> <size> [dest]".`);
+  }
+  const [addressText, sizeText, destination] = rest;
+  const address = parseU64(addressText, 'address');
+  const size = parseU64(sizeText, 'size');
+  if (size === 0n || size > MEMORY_READ_MAX) {
+    throw usageError(`${commandName} size must be between 1 byte and 4 MiB.`);
+  }
+  const addressHex = toHex(address);
+  const consoleAddress = await resolveAddress(io.env, options.console);
+  if (destination === undefined) {
+    if (size > MEMORY_HEXDUMP_MAX) {
+      throw usageError('A hexdump is limited to 256 bytes; give a destination file for a larger read.');
+    }
+    const bytes = await readBytes(consoleAddress, addressHex, size);
+    if (options.json) {
+      io.stdout.write(`${JSON.stringify({ ok: true, address: addressHex, size: Number(size), hex: bytes.toString('hex') })}\n`);
+    } else {
+      io.stdout.write(formatHexDump(bytes));
+    }
+    return ExitCode.success;
+  }
+  const { path, size: saved } = await saveFile(destination,
+    datedName(defaultPrefix, 'bin', new Date()), options.overwrite,
+    async (write) => {
+      const result = await readStream(consoleAddress, addressHex, size, write);
+      if (result.size !== Number(size)) {
+        throw new CliError('transfer_interrupted',
+          `The console sent ${result.size} bytes instead of ${size}.`);
+      }
+      return { size: result.size };
+    });
+  return report(io, options, { address: addressHex, size: saved, path },
+    `Saved ${path} (${saved} bytes)`);
+}
+
+async function memory(args, options, io) {
+  const [action, ...rest] = args;
+  if (action === 'info') {
+    return memoryInfoAction(rest, options, io, 'memory info', readMemoryInfo);
+  }
+  if (action === 'read') {
+    return memoryReadAction(rest, options, io, 'memory read', readMemoryBytes, readMemory, 'memory');
+  }
+  if (action === 'watch') {
+    const [subaction, ...watchArgs] = rest;
+    if (subaction === 'start') {
+      if (watchArgs.length !== 0) throw usageError('Expected "memory watch start --address <address> --size <size> [--interval <ms>]".');
+      if (options.address === undefined || options.size === undefined) {
+        throw usageError('memory watch start needs --address and --size.');
+      }
+      const address = parseU64(options.address, 'address');
+      const size = parseU64(options.size, 'size');
+      if (size === 0n || size > 65536n) {
+        throw usageError('memory watch size must be between 1 and 65536 bytes.');
+      }
+      const intervalMs = parseInterval(options.interval);
+      const consoleAddress = await resolveAddress(io.env, options.console);
+      const result = await startMemoryWatch(io.env, consoleAddress, toHex(address), Number(size), intervalMs);
+      return report(io, options, result,
+        `Watching ${result.address} (${result.size} bytes) every ${intervalMs} ms. Use "khtools memory watch stop" to save.`);
+    }
+    if (subaction === 'stop') {
+      if (watchArgs.length > 1) throw usageError('Expected "memory watch stop [dest]".');
+      const watch = await stopMemoryWatch(io.env);
+      const { path, size: saved } = await saveFile(watchArgs[0],
+        datedName('memory-watch', 'jsonl', new Date(watch.startedAt)), options.overwrite,
+        async (write) => {
+          await write(Buffer.from(watch.text));
+          return { size: Buffer.byteLength(watch.text) };
+        });
+      await discardMemoryWatch(watch);
+      const complete = watch.result.complete === true;
+      const error = watch.result.error ?? null;
+      const result = {
+        ok: complete, path, size: saved, samples: watch.samples, changed: watch.changed,
+        changes: watch.changes, complete, ...(error ? { error } : {}),
+      };
+      if (options.json) {
+        io.stdout.write(`${JSON.stringify(result)}\n`);
+      } else {
+        io.stdout.write(`Saved ${path} (${watch.samples} samples, ${watch.changed} byte${watch.changed === 1 ? '' : 's'} changed)\n`);
+        for (const change of watch.changes) {
+          io.stdout.write(`${change.offset}: ${change.from} -> ${change.to}\n`);
+        }
+        if (watch.changed > watch.changes.length) {
+          io.stdout.write(`... and ${watch.changed - watch.changes.length} more changed bytes\n`);
+        }
+      }
+      if (!complete) {
+        io.stderr.write(`Warning: ${error?.message ?? 'the memory watch is incomplete.'}\n`);
+        return ExitCode.incomplete;
+      }
+      return ExitCode.success;
+    }
+    throw usageError('Expected "memory watch start ..." or "memory watch stop [dest]".');
+  }
+  throw usageError('Expected "memory info", "memory read" or "memory watch".');
+}
+
 async function input(args, options, io) {
   if (options.file !== undefined) {
     if (args.length > 0) throw usageError('Use input actions or --file <path>, not both.');
@@ -281,6 +420,7 @@ const COMMANDS = {
   download,
   delete: remove,
   screenshot,
+  memory,
   video,
   input,
   config,
@@ -298,6 +438,9 @@ async function dispatch(argv, io) {
         overwrite: { type: 'boolean', default: false },
         '60fps': { type: 'boolean', default: false },
         file: { type: 'string' },
+        address: { type: 'string' },
+        size: { type: 'string' },
+        interval: { type: 'string' },
         recursive: { type: 'boolean', short: 'r', default: false },
         help: { type: 'boolean', short: 'h' },
       },

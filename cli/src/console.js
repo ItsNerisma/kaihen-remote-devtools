@@ -31,6 +31,8 @@ function requestUrl(address, path, parameters) {
 
 function connectionError(host, error, { connected, mayHaveActed }) {
   if (error instanceof CliError) return error;
+  // A caller that aborts an optional request handles cancellation itself.
+  if (error?.name === 'AbortError') return error;
   if (mayHaveActed) {
     return new CliError(
       'unknown_result',
@@ -76,12 +78,12 @@ async function errorFromResponse(host, response) {
  * { size, stream } or absent. A request with a method other than GET that was
  * sent in full but not answered has an unknown result, and is never repeated.
  */
-async function send(address, { method, path, parameters = {}, body, timeout }, read) {
+async function send(address, { method, path, parameters = {}, body, timeout, signal }, read) {
   const url = requestUrl(address, path, parameters);
   const headers = { 'X-Kaihen-Remote-Devtools': '1', 'Content-Length': body?.size ?? 0 };
   // Lets the console refuse an upload before any of its content is sent.
   if (body) headers.Expect = '100-continue';
-  const request = httpRequest(url, { method, headers, agent: false });
+  const request = httpRequest(url, { method, headers, agent: false, signal });
   request.setTimeout(timeout, () => {
     request.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
   });
@@ -190,6 +192,39 @@ export function downloadFile(address, sdPath, write) {
     parameters: { path: sdPath },
     timeout: TIMEOUT_MS.transfer,
   }, readInto(write));
+}
+
+/** Reads the memory region of the running application that contains `address`. */
+export function readMemoryInfo(address, addressHex) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/memory/info',
+    parameters: { address: addressHex },
+    timeout: TIMEOUT_MS.query,
+  }, readJson);
+}
+
+/** Passes exactly `size` bytes from the application's memory to `write`. */
+export function readMemory(address, addressHex, size, write, { signal } = {}) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/memory/read',
+    parameters: { address: addressHex, size: String(size) },
+    timeout: TIMEOUT_MS.transfer,
+    signal,
+  }, readInto(write));
+}
+
+/** Returns a small memory read as one Buffer. */
+export async function readMemoryBytes(address, addressHex, size, options = {}) {
+  const chunks = [];
+  const result = await readMemory(address, addressHex, size, (chunk) => {
+    chunks.push(chunk);
+  }, options);
+  if (result.size !== Number(size)) {
+    throw new CliError('transfer_interrupted', `The console sent ${result.size} bytes instead of ${size}.`);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** Captures the screen and passes the JPEG's bytes to `write`. Returns { size }. */

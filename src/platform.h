@@ -93,6 +93,34 @@ ActionResult platformBeginAction(const char* name, PluginAction action);
 /* Returns false while the action continues. stage names the step reached. */
 bool platformActionFinished(ActionResult* out_result, const char** out_stage);
 
+/* ----- Application memory -----
+ * These calls read the running application known to RO, one request at a time.
+ * Heap and other non-code/data regions are reported by Info but cannot be read. */
+
+typedef enum {
+    MemoryResult_Ok,
+    MemoryResult_NoApplication,
+    MemoryResult_Unavailable,
+    MemoryResult_Unmapped,
+    MemoryResult_NotReadable,
+    MemoryResult_Invalid,
+    MemoryResult_Failed,
+} MemoryResult;
+
+typedef struct {
+    uint64_t base;
+    uint64_t size;
+    uint32_t type;
+    /* Bit 0 read, bit 1 write, bit 2 execute. */
+    uint32_t permissions;
+    bool readable;
+} MemoryRegionInfo;
+
+MemoryResult platformMemoryInfo(uint64_t address, MemoryRegionInfo* out,
+                                char* message, size_t message_size);
+MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
+                                char* message, size_t message_size);
+
 /* ----- Screen ----- */
 
 /* Shows a short card above the game or the HOME menu, without waiting for it. A

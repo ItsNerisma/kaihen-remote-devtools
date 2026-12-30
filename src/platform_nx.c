@@ -216,6 +216,100 @@ void platformReadInventory(Inventory* out) {
     readRegistry(out);
 }
 
+/* ----- Application memory ----- */
+
+static bool readableApplicationType(u32 type) {
+    switch (type) {
+    case MemType_CodeStatic:
+    case MemType_CodeMutable:
+    case MemType_ModuleCodeStatic:
+    case MemType_ModuleCodeMutable:
+    case MemType_CodeReadOnly:
+    case MemType_CodeWritable:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Opens RO's memory service and finds the running application. The caller
+ * owns both handles when this succeeds. */
+static MemoryResult openApplicationMemory(Service* out_ro, Handle* out_process,
+                                          char* message, size_t message_size) {
+    Result rc = pmdmntInitialize();
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Opening the process manager failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unavailable;
+    }
+    u64 process_id = 0;
+    rc = pmdmntGetApplicationProcessId(&process_id);
+    pmdmntExit();
+    if (R_FAILED(rc) || process_id == 0) {
+        return MemoryResult_NoApplication;
+    }
+
+    rc = kaihenOpenProcessMemoryService(out_ro);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Opening application memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unavailable;
+    }
+    rc = kaihenGetApplicationProcess(out_ro, process_id, out_process);
+    if (R_FAILED(rc)) {
+        serviceClose(out_ro);
+        if (rc == MAKERESULT(Module_Libnx, LibnxError_NotFound)) {
+            return MemoryResult_NoApplication;
+        }
+        snprintf(message, message_size, "Finding the application process failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Failed;
+    }
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformMemoryInfo(uint64_t address, MemoryRegionInfo* out,
+                                char* message, size_t message_size) {
+    Service ro;
+    Handle process = INVALID_HANDLE;
+    MemoryResult result = openApplicationMemory(&ro, &process, message, message_size);
+    if (result != MemoryResult_Ok) {
+        return result;
+    }
+    MemoryInfo info = {0};
+    const Result rc = kaihenQueryApplicationMemory(&ro, process, address, &info);
+    svcCloseHandle(process);
+    serviceClose(&ro);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Querying application memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unmapped;
+    }
+    if (info.type == MemType_Unmapped) {
+        return MemoryResult_Unmapped;
+    }
+    out->base = info.addr;
+    out->size = info.size;
+    out->type = info.type;
+    out->permissions = info.perm;
+    out->readable = readableApplicationType(info.type) && (info.perm & Perm_R) != 0;
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
+                                char* message, size_t message_size) {
+    Service ro;
+    Handle process = INVALID_HANDLE;
+    MemoryResult result = openApplicationMemory(&ro, &process, message, message_size);
+    if (result != MemoryResult_Ok) {
+        return result;
+    }
+    const Result rc = kaihenReadApplicationMemory(&ro, process, address, out, (size_t)size);
+    svcCloseHandle(process);
+    serviceClose(&ro);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Reading application memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Failed;
+    }
+    return MemoryResult_Ok;
+}
+
 /* ----- SD card files ----- */
 
 static FileResult fileResult(const char* step, Result rc) {

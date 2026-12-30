@@ -189,7 +189,152 @@ test('large and empty files download intact', options, async (t) => {
   assert.equal(readFileSync(join(sd, 'logs/empty2.log'), 'utf8'), '');
 });
 
-test('refused transfers explain why and change nothing', options, async (t) => {
+test('memory info reports a known application region', options, async (t) => {
+  const { port, pc } = await startServer(t);
+  const code = await run(port, ['memory', 'info', '0x10000010'], pc);
+  assert.equal(code.code, 0);
+  assert.deepEqual(code.body, {
+    ok: true,
+    address: '0x10000010',
+    base: '0x10000000',
+    size: '4096',
+    type: 'CodeStatic',
+    permissions: 'r-x',
+    readable: true,
+  });
+
+  const heap = await run(port, ['memory', 'info', '0x30000100'], pc);
+  assert.equal(heap.code, 0);
+  assert.equal(heap.body.type, 'Heap');
+  assert.equal(heap.body.readable, false);
+});
+
+ test('memory read returns bytes and refuses unsupported regions', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  const small = await run(port, ['memory', 'read', '0x10000008', '4'], pc);
+  assert.equal(small.code, 0);
+  assert.deepEqual(small.body, {
+    ok: true,
+    address: '0x10000008',
+    size: 4,
+    hex: '08090a0b',
+  });
+
+  const saved = await run(port, ['memory', 'read', '0x20000010', '6', 'copy.bin'], pc);
+  assert.equal(saved.code, 0);
+  assert.equal(saved.body.path, join(pc, 'copy.bin'));
+  assert.deepEqual(readFileSync(join(pc, 'copy.bin')), Buffer.from([0x10, 0x11, 0x12, 0x13, 0x14, 0x15]));
+
+  const heap = await run(port, ['memory', 'read', '0x30000000', '4'], pc);
+  assert.equal(heap.code, 1);
+  assert.equal(heap.body.error.code, 'memory_not_readable');
+  const crossing = await run(port, ['memory', 'read', '0x10000ff0', '32'], pc);
+  assert.equal(crossing.code, 1);
+  assert.equal(crossing.body.error.code, 'memory_invalid_range');
+  const unmapped = await run(port, ['memory', 'read', '0x40000000', '4'], pc);
+  assert.equal(unmapped.code, 1);
+  assert.equal(unmapped.body.error.code, 'memory_unmapped');
+
+  put(sd, 'memory-no-application', '');
+  const missing = await run(port, ['memory', 'info', '0x10000000'], pc);
+  assert.equal(missing.code, 1);
+  assert.equal(missing.body.error.code, 'memory_no_application');
+  const unavailable = await run(port, ['memory', 'read', '0x10000000', '4'], pc);
+  assert.equal(unavailable.code, 1);
+  assert.equal(unavailable.body.error.code, 'memory_no_application');
+});
+
+ test('memory read writes atomically and hexdumps without a destination', options, async (t) => {
+  const { port, pc } = await startServer(t);
+  const existing = join(pc, 'copy.bin');
+  put(pc, 'copy.bin', 'old');
+  const refused = await run(port, ['memory', 'read', '0x10000000', '4', 'copy.bin'], pc);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.body.error.code, 'file_exists');
+  assert.equal(readFileSync(existing, 'utf8'), 'old');
+  const replaced = await run(port, ['memory', 'read', '0x10000000', '4', 'copy.bin', '--overwrite'], pc);
+  assert.equal(replaced.code, 0);
+  assert.deepEqual(readFileSync(existing), Buffer.from([0x00, 0x01, 0x02, 0x03]));
+
+  const tooLarge = await run(port, ['memory', 'read', '0x10000000', '257'], pc);
+  assert.equal(tooLarge.code, 2);
+  const direct = spawnSync(process.execPath, [cli, 'memory', 'read', '0x10000000', '4',
+    '--console', `127.0.0.1:${port}`], { cwd: pc, encoding: 'utf8' });
+  assert.equal(direct.status, 0);
+  assert.match(direct.stdout, /00000000  00 01 02 03/);
+});
+
+ test('memory watch records samples and reports changed bytes', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  const env = { ...process.env, XDG_STATE_HOME: join(pc, 'state') };
+  const started = await run(port, ['memory', 'watch', 'start', '--address', '0x20000000',
+    '--size', '4', '--interval', '100'], pc, env);
+  assert.equal(started.code, 0);
+  assert.deepEqual(started.body, { ok: true, address: '0x20000000', size: 4, intervalMs: 100 });
+
+  const duplicate = await run(port, ['memory', 'watch', 'start', '--address', '0x20000000',
+    '--size', '4'], pc, env);
+  assert.equal(duplicate.code, 1);
+  assert.equal(duplicate.body.error.code, 'memory_watch_running');
+
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  put(sd, 'memory-data.bin', Buffer.from([0x00, 0x01, 0xaa, 0x03]));
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const stopped = await run(port, ['memory', 'watch', 'stop', 'changes.jsonl'], pc, env);
+  assert.equal(stopped.code, 0);
+  assert.equal(stopped.body.ok, true);
+  assert.ok(stopped.body.samples >= 3);
+  assert.equal(stopped.body.changed, 1);
+  assert.deepEqual(stopped.body.changes, [{ offset: '0x2', from: '0x02', to: '0xaa' }]);
+  const recorded = readFileSync(join(pc, 'changes.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(recorded.length >= 3);
+  assert.equal(recorded.at(-1).hex, '0001aa03');
+  assert.equal(recorded.at(-1).address, '0x20000000');
+  assert.equal(recorded.at(-1).size, 4);
+});
+
+ test('memory watch keeps the samples when the console disappears', options, async (t) => {
+  const { port, pc, child, exited } = await startServer(t);
+  const env = { ...process.env, XDG_STATE_HOME: join(pc, 'state') };
+  const started = await run(port, ['memory', 'watch', 'start', '--address', '0x20000000',
+    '--size', '4', '--interval', '100'], pc, env);
+  assert.equal(started.code, 0);
+  child.kill('SIGTERM');
+  await exited;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const stopped = await run(port, ['memory', 'watch', 'stop', 'partial.jsonl'], pc, env);
+  assert.equal(stopped.code, 3);
+  assert.equal(stopped.body.complete, false);
+  assert.equal(stopped.body.ok, false);
+  assert.ok(stopped.body.samples >= 1);
+  assert.match(stopped.stderr, /Warning:/);
+  assert.ok(existsSync(join(pc, 'partial.jsonl')));
+});
+
+ test('memory watch refuses an unavailable application and keeps destinations safe', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  const env = { ...process.env, XDG_STATE_HOME: join(pc, 'state') };
+  put(sd, 'memory-no-application', '');
+  const failed = await run(port, ['memory', 'watch', 'start', '--address', '0x20000000',
+    '--size', '4'], pc, env);
+  assert.equal(failed.code, 1);
+  assert.equal(failed.body.error.code, 'memory_no_application');
+  rmSync(join(sd, 'memory-no-application'), { force: true });
+
+  const started = await run(port, ['memory', 'watch', 'start', '--address', '0x20000000',
+    '--size', '4', '--interval', '100'], pc, env);
+  assert.equal(started.code, 0);
+  put(pc, 'taken.jsonl', 'old');
+  const refused = await run(port, ['memory', 'watch', 'stop', 'taken.jsonl'], pc, env);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.body.error.code, 'file_exists');
+  assert.equal(readFileSync(join(pc, 'taken.jsonl'), 'utf8'), 'old');
+  const saved = await run(port, ['memory', 'watch', 'stop', 'taken.jsonl', '--overwrite'], pc, env);
+  assert.equal(saved.code, 0);
+  assert.ok(readFileSync(join(pc, 'taken.jsonl'), 'utf8').includes('"hex":'));
+});
+
+ test('refused transfers explain why and change nothing', options, async (t) => {
   const { port, sd, pc } = await startServer(t);
   put(pc, 'a.bin', 'a');
   put(sd, 'folder/locked.log', 'x');

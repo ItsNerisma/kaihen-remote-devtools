@@ -15,6 +15,7 @@
 #include "files.h"
 #include "http.h"
 #include "input.h"
+#include "memory.h"
 #include "platform.h"
 #include "sw2log.h"
 #include "video.h"
@@ -133,6 +134,8 @@ static const Route g_routes[] = {
     {"GET", "/api/v1/files", filesDownload},
     {"PUT", "/api/v1/files", filesUpload},
     {"DELETE", "/api/v1/files", filesDelete},
+    {"GET", "/api/v1/memory/info", memoryInfoHandle},
+    {"GET", "/api/v1/memory/read", memoryReadHandle},
     {"POST", "/api/v1/screenshot", sendScreenshot},
     {"POST", "/api/v1/input", inputHandle},
     {"POST", "/api/v1/input/disconnect", inputDisconnectHandle},
