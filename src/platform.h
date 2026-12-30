@@ -121,6 +121,25 @@ MemoryResult platformMemoryInfo(uint64_t address, MemoryRegionInfo* out,
 MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
                                 char* message, size_t message_size);
 
+/* ----- CPU load -----
+ * A sample measures the cores that kaiHEN's plugin policy allows. A core
+ * without a usable measurement stays clear in available_mask. */
+
+#define PLATFORM_CPU_CORES 8
+
+typedef enum {
+    CpuResult_Ok,
+    CpuResult_Unavailable,
+    CpuResult_Failed,
+} CpuResult;
+
+typedef struct {
+    uint32_t available_mask;
+    float load[PLATFORM_CPU_CORES];
+} CpuSample;
+
+CpuResult platformCpuSample(CpuSample* out, char* message, size_t message_size);
+
 /* ----- Screen ----- */
 
 /* Shows a short card above the game or the HOME menu, without waiting for it. A

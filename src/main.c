@@ -86,7 +86,8 @@ static Result runUntilExitRequest(PluginService* service, Handle ready_event) {
     return 0;
 }
 
-int main(void) {
+static int pluginMain(void* context) {
+    (void)context;
     static PluginService service;
     Handle ready_event = INVALID_HANDLE;
     Handle control_session = INVALID_HANDLE;
@@ -109,4 +110,9 @@ int main(void) {
     logClose();
     pluginRuntimeExit();
     return (int)rc;
+}
+
+int main(void) {
+    /* kaiHEN 1.0.0 starts multicore plugins on an 8 KiB main stack. */
+    return pluginRunWithStack(pluginMain, NULL, 0);
 }

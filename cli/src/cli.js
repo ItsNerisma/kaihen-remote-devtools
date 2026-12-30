@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { resolveAddress, saveAddress } from './config.js';
-import { captureScreen, deleteFile, disconnectInput, downloadFile, readMemory,
-  readMemoryBytes, readMemoryInfo, runPluginAction, sendInputSequence,
-  uploadFile } from './console.js';
+import { captureScreen, deleteFile, disconnectInput, downloadFile, readCpuSample,
+  readMemory, readMemoryBytes, readMemoryInfo,
+  runPluginAction, sendInputSequence, uploadFile } from './console.js';
 import { CliError, ExitCode, usageError } from './errors.js';
 import { compileInput, encodeInput, readInputFile } from './input.js';
 import { MEMORY_HEXDUMP_MAX, MEMORY_READ_MAX, formatHexDump, parseInterval, parseU64, toHex } from './memory.js';
@@ -49,6 +50,10 @@ Memory:
                                Sample a small region until "memory watch stop"
   memory watch stop [dest]     Stop sampling and save the JSONL samples to the PC
 
+Monitor:
+  monitor [--interval <ms>] [--duration <ms>] [--jsonl]
+                               Show CPU load per core. Stops after --duration or Ctrl-C
+
 Input:
   input <action>...            Send a virtual controller sequence, for example "A 500 RIGHT" or
                                "hold:ZL LS_UP:1000 A release:ZL". Durations are in milliseconds
@@ -67,7 +72,9 @@ Options:
   --file <path>                Read an input sequence from this text file
   --address <address>          Memory address for memory watch start
   --size <bytes>               Number of bytes for memory watch start
-  --interval <ms>              Sampling interval for memory watch
+  --interval <ms>              Sampling interval for memory watch and monitor
+  --duration <ms>              Stop monitor after this duration
+  --jsonl                      Write one JSON object per sample for monitor
   -r, --recursive              Let delete remove a folder and everything in it
   --console <host[:port]>      Use this console once, instead of KAIHEN_CONSOLE or the saved address
   --json                       Write the result as JSON on standard output
@@ -82,7 +89,7 @@ An upload never starts or restarts a plugin. kaihen-remote-devtools cannot stop 
 
 The console needs the kaihen-remote-devtools plugin. It listens on port 8888, without
 authentication: anyone on the local network can use it. Memory commands read the running
-application through kaiHEN RO; heap memory is not readable.
+application through kaiHEN RO; heap memory is not readable. Monitor needs kaiHEN 1.0.0.
 `;
 
 /** Names come from the console: keep them from sending terminal control sequences. */
@@ -372,6 +379,64 @@ async function memory(args, options, io) {
   throw usageError('Expected "memory info", "memory read" or "memory watch".');
 }
 
+function cpuBar(load) {
+  const width = 20;
+  const filled = Math.max(0, Math.min(width, Math.round(load * width)));
+  return `[${'#'.repeat(filled)}${'.'.repeat(width - filled)}]`;
+}
+
+function printCpuSample(io, sample, elapsed, intervalMs, jsonl) {
+  if (jsonl) {
+    io.stdout.write(`${JSON.stringify({ ok: true, t_ms: elapsed, interval_ms: intervalMs, ...sample })}\n`);
+    return;
+  }
+  const measured = sample.cores.filter((core) => core.load !== null);
+  const average = measured.length > 0
+    ? measured.reduce((sum, core) => sum + core.load, 0) / measured.length
+    : null;
+  const averageText = average === null ? '' : `  average ${(average * 100).toFixed(1)}%`;
+  io.stdout.write(`CPU  t=${elapsed} ms${averageText}\n`);
+  for (const core of sample.cores) {
+    if (core.load === null) {
+      io.stdout.write(`  core ${core.core}: unavailable\n`);
+    } else {
+      io.stdout.write(`  core ${core.core}: ${(core.load * 100).toFixed(1).padStart(5)}%  ${cpuBar(core.load)}\n`);
+    }
+  }
+  io.stdout.write('\n');
+}
+
+async function monitor(args, options, io) {
+  if (args.length !== 0) {
+    throw usageError('Expected "monitor [--interval <ms>] [--duration <ms>] [--jsonl]".');
+  }
+  const intervalMs = parseInterval(options.interval);
+  let durationMs;
+  if (options.duration !== undefined) {
+    const duration = parseU64(options.duration, 'duration');
+    if (duration === 0n || duration > 0x7fffffffn) {
+      throw usageError('duration must be between 1 and 2147483647 ms.');
+    }
+    durationMs = Number(duration);
+  }
+  const consoleAddress = await resolveAddress(io.env, options.console);
+  const started = performance.now();
+  let next = started;
+  const jsonl = options.jsonl || options.json;
+  for (;;) {
+    const sample = await readCpuSample(consoleAddress);
+    const elapsed = Math.round(performance.now() - started);
+    printCpuSample(io, sample, elapsed, intervalMs, jsonl);
+    if (durationMs !== undefined && performance.now() - started >= durationMs) break;
+    next += intervalMs;
+    let wake = next;
+    if (durationMs !== undefined) wake = Math.min(wake, started + durationMs);
+    if (wake > performance.now()) await sleep(Math.max(1, Math.round(wake - performance.now())));
+    if (durationMs !== undefined && performance.now() - started >= durationMs) break;
+  }
+  return ExitCode.success;
+}
+
 async function input(args, options, io) {
   if (options.file !== undefined) {
     if (args.length > 0) throw usageError('Use input actions or --file <path>, not both.');
@@ -421,6 +486,7 @@ const COMMANDS = {
   delete: remove,
   screenshot,
   memory,
+  monitor,
   video,
   input,
   config,
@@ -441,6 +507,8 @@ async function dispatch(argv, io) {
         address: { type: 'string' },
         size: { type: 'string' },
         interval: { type: 'string' },
+        duration: { type: 'string' },
+        jsonl: { type: 'boolean', default: false },
         recursive: { type: 'boolean', short: 'r', default: false },
         help: { type: 'boolean', short: 'h' },
       },

@@ -23,7 +23,7 @@ CFLAGS := $(SWITCH2_CPU) -mtp=soft -fPIE -O2 -Wall -Wextra -Werror \
 NAME := kaihen-remote-devtools
 SHARED_SOURCES := src/server.c src/connection.c src/http.c src/inventory.c src/files.c \
                   src/actions.c src/sw2log.c src/video.c src/video_sender.c src/worker.c \
-                  src/encode_jpeg.c src/input.c src/memory.c
+                  src/encode_jpeg.c src/input.c src/memory.c src/cpu.c
 SOURCES := src/main.c src/platform_nx.c src/capture_nx.c src/notifications_nx.c \
            src/input_nx.c $(SHARED_SOURCES)
 ICON := assets/lulu-40x40.rgba

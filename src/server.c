@@ -12,6 +12,7 @@
 
 #include "actions.h"
 #include "connection.h"
+#include "cpu.h"
 #include "files.h"
 #include "http.h"
 #include "input.h"
@@ -136,6 +137,7 @@ static const Route g_routes[] = {
     {"DELETE", "/api/v1/files", filesDelete},
     {"GET", "/api/v1/memory/info", memoryInfoHandle},
     {"GET", "/api/v1/memory/read", memoryReadHandle},
+    {"GET", "/api/v1/cpu", cpuHandle},
     {"POST", "/api/v1/screenshot", sendScreenshot},
     {"POST", "/api/v1/input", inputHandle},
     {"POST", "/api/v1/input/disconnect", inputDisconnectHandle},

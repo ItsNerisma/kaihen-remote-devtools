@@ -227,6 +227,15 @@ export async function readMemoryBytes(address, addressHex, size, options = {}) {
   return Buffer.concat(chunks);
 }
 
+/** Reads one CPU-load sample for the cores that kaiHEN allows. */
+export function readCpuSample(address) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/cpu',
+    timeout: TIMEOUT_MS.query,
+  }, readJson);
+}
+
 /** Captures the screen and passes the JPEG's bytes to `write`. Returns { size }. */
 export function captureScreen(address, write) {
   return send(address, {

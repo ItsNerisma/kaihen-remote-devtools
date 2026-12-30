@@ -428,6 +428,34 @@ MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
     return MemoryResult_Ok;
 }
 
+/* ----- CPU load ----- */
+
+CpuResult platformCpuSample(CpuSample* out, char* message, size_t message_size) {
+    memset(out, 0, sizeof(*out));
+    char path[4096];
+    if (access(hostPath(path, "/no-cpu"), F_OK) == 0) {
+        snprintf(message, message_size, "Simulated CPU sampling unavailable");
+        return CpuResult_Unavailable;
+    }
+    static const float defaults[PLATFORM_CPU_CORES] = {
+        0.125f, 0.25f, 0.5f, 0.75f, 0.0f, 1.0f, 0.375f, 0.625f,
+    };
+    memcpy(out->load, defaults, sizeof(defaults));
+    FILE* file = fopen(hostPath(path, "/cpu-loads.txt"), "r");
+    if (file != NULL) {
+        for (int core = 0; core < PLATFORM_CPU_CORES; core++) {
+            float value;
+            if (fscanf(file, "%f", &value) != 1) break;
+            if (value < 0.0f) value = 0.0f;
+            if (value > 1.0f) value = 1.0f;
+            out->load[core] = value;
+        }
+        fclose(file);
+    }
+    out->available_mask = (1u << PLATFORM_CPU_CORES) - 1u;
+    return CpuResult_Ok;
+}
+
 /* ----- Screen ----- */
 
 /* Keeps the cards in a file of the simulated SD card, for the tests to read. */

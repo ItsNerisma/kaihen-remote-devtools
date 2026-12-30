@@ -6,6 +6,7 @@
 
 #include "platform.h"
 #include "sw2log.h"
+#include "worker.h"
 
 /* FS results: module 2. */
 #define FS_MODULE 2
@@ -308,6 +309,91 @@ MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
         return MemoryResult_Failed;
     }
     return MemoryResult_Ok;
+}
+
+/* ----- CPU load ----- */
+
+typedef struct {
+    s32 core;
+    bool ok;
+    float load;
+} CpuWorkerContext;
+
+static bool readIdleTicks(s32 core, u64* out) {
+    for (int attempt = 0; attempt < 20; attempt++) {
+        if (R_SUCCEEDED(svcGetInfo(out, InfoType_IdleTickCount, INVALID_HANDLE, (u64)core))) {
+            return true;
+        }
+        platformSleepMs(1);
+    }
+    return false;
+}
+
+static void sampleCpuCore(void* argument) {
+    CpuWorkerContext* sample = argument;
+    if (R_FAILED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, sample->core, 1u << sample->core))) {
+        return;
+    }
+    u64 idle_before = 0;
+    if (!readIdleTicks(sample->core, &idle_before)) {
+        return;
+    }
+    const u64 tick_before = armGetSystemTick();
+    platformSleepMs(50);
+    u64 idle_after = 0;
+    if (!readIdleTicks(sample->core, &idle_after)) {
+        return;
+    }
+    const u64 tick_after = armGetSystemTick();
+    if (tick_after <= tick_before || idle_after < idle_before) {
+        return;
+    }
+    const double idle_ratio =
+        (double)(idle_after - idle_before) / (double)(tick_after - tick_before);
+    double load = 1.0 - idle_ratio;
+    if (load < 0.0) load = 0.0;
+    if (load > 1.0) load = 1.0;
+    sample->load = (float)load;
+    sample->ok = true;
+}
+
+CpuResult platformCpuSample(CpuSample* out, char* message, size_t message_size) {
+    memset(out, 0, sizeof(*out));
+    u64 cores = 0;
+    Result rc = svcGetInfo(&cores, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Reading the allowed CPU cores failed (0x%x)", (unsigned)rc);
+        return CpuResult_Failed;
+    }
+    const u32 mask = (u32)(cores & 0xFF);
+    if (mask == 0) {
+        snprintf(message, message_size, "This plugin has no CPU core available for sampling");
+        return CpuResult_Unavailable;
+    }
+
+    CpuWorkerContext contexts[PLATFORM_CPU_CORES] = {0};
+    Worker* workers[PLATFORM_CPU_CORES] = {0};
+    for (s32 core = 0; core < PLATFORM_CPU_CORES; core++) {
+        if ((mask & (1u << core)) == 0) {
+            continue;
+        }
+        contexts[core].core = core;
+        workers[core] = workerStart(sampleCpuCore, &contexts[core]);
+    }
+    for (s32 core = 0; core < PLATFORM_CPU_CORES; core++) {
+        if (workers[core] != NULL) {
+            workerJoin(workers[core]);
+            if (contexts[core].ok) {
+                out->available_mask |= 1u << core;
+                out->load[core] = contexts[core].load;
+            }
+        }
+    }
+    if (out->available_mask == 0) {
+        snprintf(message, message_size, "Reading CPU idle ticks failed on every available core");
+        return CpuResult_Unavailable;
+    }
+    return CpuResult_Ok;
 }
 
 /* ----- SD card files ----- */

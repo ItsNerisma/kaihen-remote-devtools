@@ -334,6 +334,31 @@ test('memory info reports a known application region', options, async (t) => {
   assert.ok(readFileSync(join(pc, 'taken.jsonl'), 'utf8').includes('"hex":'));
 });
 
+ test('monitor samples the simulated cores for the requested duration', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  put(sd, 'cpu-loads.txt', '0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8\n');
+  const json = spawnSync(process.execPath, [cli, 'monitor', '--duration', '220', '--interval', '100',
+    '--jsonl', '--console', `127.0.0.1:${port}`], { cwd: pc, encoding: 'utf8', timeout: 5000 });
+  assert.equal(json.status, 0, json.stderr);
+  const samples = json.stdout.trim().split('\n').map(JSON.parse);
+  assert.ok(samples.length >= 2);
+  assert.equal(samples[0].ok, true);
+  assert.equal(samples[0].available_cores, 255);
+  assert.equal(samples[0].cores.length, 8);
+  assert.equal(samples[0].cores[0].load, 0.1);
+  assert.equal(samples[0].cores[7].load, 0.8);
+
+  const text = spawnSync(process.execPath, [cli, 'monitor', '--duration', '30',
+    '--console', `127.0.0.1:${port}`], { cwd: pc, encoding: 'utf8', timeout: 5000 });
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /core 0: +10\.0%/);
+
+  put(sd, 'no-cpu', '');
+  const unavailable = await run(port, ['monitor', '--duration', '30'], pc);
+  assert.equal(unavailable.code, 1);
+  assert.equal(unavailable.body.error.code, 'cpu_unavailable');
+});
+
  test('refused transfers explain why and change nothing', options, async (t) => {
   const { port, sd, pc } = await startServer(t);
   put(pc, 'a.bin', 'a');
