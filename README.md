@@ -16,38 +16,24 @@ There are two parts to install: a kaiHEN plugin that runs on the console, and `k
 
 ## Install
 
-You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The best choice is the latest [main](https://github.com/ouncebrew/kaihen), and the minimum is commit [4ca9fe7](https://github.com/ouncebrew/kaihen/commit/4ca9fe75f0c78b7e466dde5873c30b976a9fd130) (the `20261201.1` release is too old).
+You need a recent [kaiHEN](https://github.com/ouncebrew/kaihen) on the console (preferably its latest `main`, at least commit [4ca9fe7](https://github.com/ouncebrew/kaihen/commit/4ca9fe75f0c78b7e466dde5873c30b976a9fd130)) and Node.js 22 or later on the PC.
 
 > [!WARNING]
-> The plugin listens on port 8888 without a password. Anyone on your network can control it, so only use it on a network you trust.
+> The plugin has no password. Anyone on your network can control the console, so only use it on a network you trust.
 
-1. Download `kaihen-remote-devtools.nso` from the [latest release](https://github.com/ItsNerisma/kaihen-remote-devtools/releases/latest) and put it in `/kaihen/plugins/kaihen-remote-devtools/` on the SD card. Restart the console.
+### 1. On the console
 
-2. Install `khtools` on the PC:
+Copy [`kaihen-remote-devtools.nso`](https://github.com/ItsNerisma/kaihen-remote-devtools/releases/latest) to `/kaihen/plugins/kaihen-remote-devtools/` on the SD card, then restart the console.
 
-   ```sh
-   npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.4.0/kaihen-remote-devtools-0.4.0.tgz
-   ```
+### 2. On the PC
 
-   You can now run `khtools` from any folder.
+Install `khtools`, give it your console's IP address, and check that the console answers:
 
-3. Save your console's IP address:
-
-   ```sh
-   khtools config address 192.168.1.20
-   ```
-
-4. Check that it answers:
-
-   ```sh
-   khtools list
-   ```
-
-   ```text
-   NAME                    ON SD  STATE    PID
-   kaihen-remote-devtools  yes    active   218
-   my-plugin               yes    stopped  -
-   ```
+```sh
+npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.4.0/kaihen-remote-devtools-0.4.0.tgz
+khtools config address 192.168.1.20
+khtools list
+```
 
 ## Everyday use
 
