@@ -1,6 +1,6 @@
 # Plugins
 
-[Documentation](README.md) › Plugins
+[Wiki](README.md) › Plugins
 
 ```text
 khtools list

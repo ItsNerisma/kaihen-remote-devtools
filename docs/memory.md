@@ -1,6 +1,6 @@
 # Memory
 
-[Documentation](README.md) › Memory
+[Wiki](README.md) › Memory
 
 ```text
 khtools memory info <address>

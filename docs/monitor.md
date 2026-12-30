@@ -1,6 +1,6 @@
 # CPU monitor
 
-[Documentation](README.md) › CPU monitor
+[Wiki](README.md) › CPU monitor
 
 ```text
 khtools monitor [--interval <ms>] [--duration <ms>] [--jsonl]

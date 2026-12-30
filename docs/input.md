@@ -1,6 +1,6 @@
 # Controller input
 
-[Documentation](README.md) › Controller input
+[Wiki](README.md) › Controller input
 
 ```text
 khtools input <action>...

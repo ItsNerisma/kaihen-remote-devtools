@@ -4,7 +4,7 @@
 
 **Minimal remote devtools to ease the development on Switch 2**
 
-[Install](#install) · [Everyday use](#everyday-use) · [Documentation](docs/README.md) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Credits](#credits)
+[Install](#install) · [Everyday use](#everyday-use) · [Wiki](docs/README.md) · [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Credits](#credits)
 
 ![khtools restarting sw2-home-tiles, with the notification card on the console](assets/demo.gif)
 
@@ -73,9 +73,9 @@ Drive the console without touching a controller:
 khtools input HOME 1000 RIGHT RIGHT A
 ```
 
-## Documentation
+## Wiki
 
-The [documentation](docs/README.md) gives the syntax, limits and errors of each command.
+The [wiki](docs/README.md) gives the syntax, limits and errors of each command.
 
 | Page | What you can do |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Files
 
-[Documentation](README.md) › Files
+[Wiki](README.md) › Files
 
 ```text
 khtools upload <file> <sd-path> [--overwrite]

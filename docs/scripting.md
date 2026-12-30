@@ -1,6 +1,6 @@
 # Configuration and scripting
 
-[Documentation](README.md) › Configuration and scripting
+[Wiki](README.md) › Configuration and scripting
 
 ## Console address
 

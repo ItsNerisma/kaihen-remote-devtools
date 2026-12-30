@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[Documentation](README.md) › Troubleshooting
+[Wiki](README.md) › Troubleshooting
 
 ## `khtools` cannot reach the console
 

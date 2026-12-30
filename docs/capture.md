@@ -1,6 +1,6 @@
 # Screen capture
 
-[Documentation](README.md) › Screen capture
+[Wiki](README.md) › Screen capture
 
 ```text
 khtools screenshot [dest] [--overwrite]
