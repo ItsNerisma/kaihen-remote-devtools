@@ -428,6 +428,76 @@ MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
     return MemoryResult_Ok;
 }
 
+/* ----- Filesystem heap memory ----- */
+
+#define HOST_FS_HEAP_BASE 0x40000000ull
+#define HOST_FS_HEAP_SIZE 0x10000ull
+#define HOST_FS_CODE_BASE 0x50000000ull
+#define HOST_FS_CODE_SIZE 0x1000ull
+
+static bool hostFsMemoryRegion(uint64_t address, MemoryRegionInfo* out) {
+    if (address >= HOST_FS_HEAP_BASE && address - HOST_FS_HEAP_BASE < HOST_FS_HEAP_SIZE) {
+        *out = (MemoryRegionInfo){HOST_FS_HEAP_BASE, HOST_FS_HEAP_SIZE, 5, 3, true};
+        return true;
+    }
+    if (address >= HOST_FS_CODE_BASE && address - HOST_FS_CODE_BASE < HOST_FS_CODE_SIZE) {
+        *out = (MemoryRegionInfo){HOST_FS_CODE_BASE, HOST_FS_CODE_SIZE, 3, 5, false};
+        return true;
+    }
+    return false;
+}
+
+static MemoryResult hostFsSpecial(char* message, size_t message_size) {
+    char path[4096];
+    if (access(hostPath(path, "/fs-heap-unavailable"), F_OK) == 0) {
+        snprintf(message, message_size, "Simulated filesystem heap unavailable");
+        return MemoryResult_Unavailable;
+    }
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformFsHeapInfo(uint64_t address, MemoryRegionInfo* out,
+                                char* message, size_t message_size) {
+    const MemoryResult special = hostFsSpecial(message, message_size);
+    if (special != MemoryResult_Ok) return special;
+    if (!hostFsMemoryRegion(address, out)) {
+        return MemoryResult_Unmapped;
+    }
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformFsHeapRead(uint64_t address, uint64_t size, void* out,
+                                char* message, size_t message_size) {
+    const MemoryResult special = hostFsSpecial(message, message_size);
+    if (special != MemoryResult_Ok) return special;
+    MemoryRegionInfo region;
+    if (!hostFsMemoryRegion(address, &region)) {
+        return MemoryResult_Unmapped;
+    }
+    const uint64_t offset = address - region.base;
+    if (size > region.size - offset) {
+        snprintf(message, message_size, "The simulated FS range crosses its region");
+        return MemoryResult_Invalid;
+    }
+    if (!region.readable) {
+        return MemoryResult_NotReadable;
+    }
+    uint8_t* bytes = out;
+    size_t filled = 0;
+    char path[4096];
+    FILE* file = fopen(hostPath(path, "/fs-heap-data.bin"), "rb");
+    if (file != NULL) {
+        if (fseek(file, (long)offset, SEEK_SET) == 0) {
+            filled = fread(bytes, 1, (size_t)size, file);
+        }
+        fclose(file);
+    }
+    for (; filled < size; filled++) {
+        bytes[filled] = (uint8_t)((address + filled) & 0xff);
+    }
+    return MemoryResult_Ok;
+}
+
 /* ----- CPU load ----- */
 
 CpuResult platformCpuSample(CpuSample* out, char* message, size_t message_size) {

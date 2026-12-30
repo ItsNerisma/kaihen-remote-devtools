@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { resolveAddress, saveAddress } from './config.js';
 import { captureScreen, deleteFile, disconnectInput, downloadFile, readCpuSample,
-  readMemory, readMemoryBytes, readMemoryInfo,
+  readFsHeap, readFsHeapBytes, readFsHeapInfo, readMemory, readMemoryBytes, readMemoryInfo,
   runPluginAction, sendInputSequence, uploadFile } from './console.js';
 import { CliError, ExitCode, usageError } from './errors.js';
 import { compileInput, encodeInput, readInputFile } from './input.js';
@@ -315,6 +315,28 @@ async function memoryReadAction(rest, options, io, commandName, readBytes, readS
     `Saved ${path} (${saved} bytes)`);
 }
 
+/* Disabled until kaiHEN has a working FS heap read path. The handler and
+   the server endpoints stay for when it does. */
+const FS_HEAP_CLI_ENABLED = false;
+
+async function fsHeap(args, options, io) {
+  if (!FS_HEAP_CLI_ENABLED) {
+    throw new CliError(
+      'fs_heap_disabled',
+      'The fs-heap command is disabled: kaiHEN 1.0.0 has no path to read the FS heap. '
+        + 'The server endpoints remain for future support.',
+    );
+  }
+  const [action, ...rest] = args;
+  if (action === 'info') {
+    return memoryInfoAction(rest, options, io, 'fs-heap info', readFsHeapInfo);
+  }
+  if (action === 'read') {
+    return memoryReadAction(rest, options, io, 'fs-heap read', readFsHeapBytes, readFsHeap, 'fs-heap');
+  }
+  throw usageError('Expected "fs-heap info" or "fs-heap read".');
+}
+
 async function memory(args, options, io) {
   const [action, ...rest] = args;
   if (action === 'info') {
@@ -486,6 +508,7 @@ const COMMANDS = {
   delete: remove,
   screenshot,
   memory,
+  'fs-heap': fsHeap,
   monitor,
   video,
   input,

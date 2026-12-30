@@ -1,6 +1,7 @@
 #include "platform_nx.h"
 
 #include <kaihen.h>
+#include <kaihen/patch.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -306,6 +307,76 @@ MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
     serviceClose(&ro);
     if (R_FAILED(rc)) {
         snprintf(message, message_size, "Reading application memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Failed;
+    }
+    return MemoryResult_Ok;
+}
+
+/* ----- Filesystem heap memory ----- */
+
+static MemoryResult openFsHeapMemory(Service* out_ro, Handle* out_fs,
+                                     char* message, size_t message_size) {
+    Service hen;
+    Result rc = openHen(&hen);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Connecting to kaiHEN failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unavailable;
+    }
+    rc = henGetFilesystemProcess(&hen, out_fs);
+    serviceClose(&hen);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Getting the filesystem process failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unavailable;
+    }
+    rc = kaihenOpenProcessMemoryService(out_ro);
+    if (R_FAILED(rc)) {
+        svcCloseHandle(*out_fs);
+        snprintf(message, message_size, "Opening FS memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unavailable;
+    }
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformFsHeapInfo(uint64_t address, MemoryRegionInfo* out,
+                                char* message, size_t message_size) {
+    Service ro;
+    Handle fs = INVALID_HANDLE;
+    MemoryResult result = openFsHeapMemory(&ro, &fs, message, message_size);
+    if (result != MemoryResult_Ok) {
+        return result;
+    }
+    MemoryInfo info = {0};
+    const Result rc = ouncehenQueryFsMemory(&ro, fs, address, &info);
+    svcCloseHandle(fs);
+    serviceClose(&ro);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Querying FS memory failed (0x%x)", (unsigned)rc);
+        return MemoryResult_Unmapped;
+    }
+    if (info.type == MemType_Unmapped) {
+        return MemoryResult_Unmapped;
+    }
+    out->base = info.addr;
+    out->size = info.size;
+    out->type = info.type;
+    out->permissions = info.perm;
+    out->readable = info.type == MemType_Heap && info.perm == Perm_Rw && info.attr == 0;
+    return MemoryResult_Ok;
+}
+
+MemoryResult platformFsHeapRead(uint64_t address, uint64_t size, void* out,
+                                char* message, size_t message_size) {
+    Service ro;
+    Handle fs = INVALID_HANDLE;
+    MemoryResult result = openFsHeapMemory(&ro, &fs, message, message_size);
+    if (result != MemoryResult_Ok) {
+        return result;
+    }
+    const Result rc = ouncehenReadFsHeap(&ro, fs, address, out, (size_t)size);
+    svcCloseHandle(fs);
+    serviceClose(&ro);
+    if (R_FAILED(rc)) {
+        snprintf(message, message_size, "Reading FS heap failed (0x%x)", (unsigned)rc);
         return MemoryResult_Failed;
     }
     return MemoryResult_Ok;

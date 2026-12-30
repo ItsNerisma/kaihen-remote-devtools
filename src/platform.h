@@ -121,6 +121,13 @@ MemoryResult platformMemoryInfo(uint64_t address, MemoryRegionInfo* out,
 MemoryResult platformMemoryRead(uint64_t address, uint64_t size, void* out,
                                 char* message, size_t message_size);
 
+/* The FS process's heap through kaiHEN's private RO commands. Only heap blocks
+ * with RW permissions and no attributes are readable. */
+MemoryResult platformFsHeapInfo(uint64_t address, MemoryRegionInfo* out,
+                                char* message, size_t message_size);
+MemoryResult platformFsHeapRead(uint64_t address, uint64_t size, void* out,
+                                char* message, size_t message_size);
+
 /* ----- CPU load -----
  * A sample measures the cores that kaiHEN's plugin policy allows. A core
  * without a usable measurement stays clear in available_mask. */

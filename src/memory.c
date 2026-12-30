@@ -114,6 +114,37 @@ static void sendMemoryError(Connection* connection, MemoryResult result, const c
     }
 }
 
+static void sendFsHeapError(Connection* connection, MemoryResult result, const char* message) {
+    switch (result) {
+    case MemoryResult_Unmapped:
+        connectionSendError(connection, "422 Unprocessable Content", "fs_heap_unmapped",
+                            "The address is not mapped in the filesystem process.");
+        return;
+    case MemoryResult_NotReadable:
+        connectionSendError(connection, "422 Unprocessable Content", "fs_heap_not_readable",
+                            "The region is not a readable FS heap allocation.");
+        return;
+    case MemoryResult_Invalid:
+        connectionSendError(connection, "400 Bad Request", "fs_heap_invalid",
+                            message != NULL && message[0] != '\0'
+                                ? message
+                                : "The FS heap range is not valid.");
+        return;
+    case MemoryResult_Unavailable:
+        connectionSendError(connection, "503 Service Unavailable", "fs_heap_unavailable",
+                            message != NULL && message[0] != '\0'
+                                ? message
+                                : "FS heap access is unavailable.");
+        return;
+    default:
+        connectionSendError(connection, "500 Internal Server Error", "fs_heap_failed",
+                            message != NULL && message[0] != '\0'
+                                ? message
+                                : "Reading FS heap memory failed.");
+        return;
+    }
+}
+
 static bool readAddressParameter(const HttpRequest* request, uint64_t* out) {
     char text[MEMORY_ADDRESS_TEXT_SIZE];
     return httpQueryGet(request->query, "address", text, sizeof(text)) &&
@@ -229,4 +260,77 @@ void memoryReadHandle(Connection* connection, const HttpRequest* request) {
     }
 
     streamMemoryRange(connection, address, size, platformMemoryRead, "memory");
+}
+
+static bool readRangeParameters(Connection* connection, const HttpRequest* request,
+                                uint64_t* out_address, uint64_t* out_size) {
+    char address_text[MEMORY_ADDRESS_TEXT_SIZE];
+    char size_text[MEMORY_SIZE_TEXT_SIZE];
+    if (!httpQueryGet(request->query, "address", address_text, sizeof(address_text)) ||
+        !httpQueryGet(request->query, "size", size_text, sizeof(size_text)) ||
+        !parseU64(address_text, out_address) || !parseU64(size_text, out_size)) {
+        connectionSendError(connection, "400 Bad Request", "invalid_request",
+                            "The request needs valid address and size parameters.");
+        return false;
+    }
+    if (*out_size == 0 || *out_size > MEMORY_READ_MAX) {
+        connectionSendError(connection, "400 Bad Request", "invalid_request",
+                            "The read size must be between 1 byte and 4 MiB.");
+        return false;
+    }
+    return true;
+}
+
+void fsHeapInfoHandle(Connection* connection, const HttpRequest* request) {
+    uint64_t address = 0;
+    if (!readAddressParameter(request, &address)) {
+        connectionSendError(connection, "400 Bad Request", "invalid_request",
+                            "The request needs a valid 64-bit address parameter.");
+        return;
+    }
+    MemoryRegionInfo info = {0};
+    char message[128] = {0};
+    const MemoryResult result =
+        platformFsHeapInfo(address, &info, message, sizeof(message));
+    if (result != MemoryResult_Ok) {
+        sendFsHeapError(connection, result, message);
+        return;
+    }
+    sendMemoryInfoResponse(connection, address, &info);
+}
+
+void fsHeapReadHandle(Connection* connection, const HttpRequest* request) {
+    uint64_t address = 0;
+    uint64_t size = 0;
+    if (!readRangeParameters(connection, request, &address, &size)) {
+        return;
+    }
+    MemoryRegionInfo info = {0};
+    char message[128] = {0};
+    MemoryResult result = platformFsHeapInfo(address, &info, message, sizeof(message));
+    if (result != MemoryResult_Ok) {
+        sendFsHeapError(connection, result, message);
+        return;
+    }
+    if (!info.readable) {
+        sendFsHeapError(connection, MemoryResult_NotReadable, message);
+        return;
+    }
+    if (!rangeFitsRegion(&info, address, size)) {
+        connectionSendError(connection, "422 Unprocessable Content", "fs_heap_invalid_range",
+                            "The range crosses an FS heap region boundary.");
+        return;
+    }
+    /* Probe before sending the HTTP headers: the kernel can refuse to map an
+     * FS heap block (for example with 0xd401), and the client should receive
+     * that reason instead of a zero-byte truncated transfer. */
+    uint8_t probe = 0;
+    char probe_message[128] = {0};
+    const MemoryResult probe_result =
+        platformFsHeapRead(address, 1, &probe, probe_message, sizeof(probe_message));
+    if (probe_result != MemoryResult_Ok) {
+        sendFsHeapError(connection, probe_result, probe_message);
+        return;
+    }
+    streamMemoryRange(connection, address, size, platformFsHeapRead, "fs-heap");
 }

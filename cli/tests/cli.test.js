@@ -130,6 +130,13 @@ test('invalid addresses are refused', () => {
   }
 });
 
+test('the fs-heap command is disabled while its server endpoints stay', () => {
+  assert.doesNotMatch(real(['--help']).stdout, /fs-heap/);
+  const result = real(['fs-heap', 'info', '0x40000000', '--json']);
+  assert.equal(result.code, 1);
+  assert.equal(JSON.parse(result.stdout).error.code, 'fs_heap_disabled');
+});
+
 test('failures have distinct exit codes and JSON errors', () => {
   assert.equal(real([]).code, 2);
   assert.equal(real(['deploy']).code, 2);

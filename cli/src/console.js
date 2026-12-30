@@ -236,6 +236,38 @@ export function readCpuSample(address) {
   }, readJson);
 }
 
+/** Reads the FS heap region of the filesystem process that contains `address`. */
+export function readFsHeapInfo(address, addressHex) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/fs-heap/info',
+    parameters: { address: addressHex },
+    timeout: TIMEOUT_MS.query,
+  }, readJson);
+}
+
+/** Passes exactly `size` bytes from the FS heap to `write`. */
+export function readFsHeap(address, addressHex, size, write) {
+  return send(address, {
+    method: 'GET',
+    path: '/api/v1/fs-heap/read',
+    parameters: { address: addressHex, size: String(size) },
+    timeout: TIMEOUT_MS.transfer,
+  }, readInto(write));
+}
+
+/** Returns a small FS heap read as one Buffer. */
+export async function readFsHeapBytes(address, addressHex, size) {
+  const chunks = [];
+  const result = await readFsHeap(address, addressHex, size, (chunk) => {
+    chunks.push(chunk);
+  });
+  if (result.size !== Number(size)) {
+    throw new CliError('transfer_interrupted', `The console sent ${result.size} bytes instead of ${size}.`);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Captures the screen and passes the JPEG's bytes to `write`. Returns { size }. */
 export function captureScreen(address, write) {
   return send(address, {

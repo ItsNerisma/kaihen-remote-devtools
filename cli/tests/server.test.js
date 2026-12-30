@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { run as runCli } from '../src/cli.js';
-import { readConsoleInventory } from '../src/console.js';
+import { readConsoleInventory, readFsHeapBytes, readFsHeapInfo } from '../src/console.js';
 
 const program = process.env.HOST_SERVER;
 const options = { skip: program ? false : 'HOST_SERVER is not set; run "make test"', timeout: 20000 };
@@ -262,6 +262,37 @@ test('memory info reports a known application region', options, async (t) => {
     '--console', `127.0.0.1:${port}`], { cwd: pc, encoding: 'utf8' });
   assert.equal(direct.status, 0);
   assert.match(direct.stdout, /00000000  00 01 02 03/);
+});
+
+ test('fs-heap HTTP endpoints use the filesystem heap simulation', options, async (t) => {
+  const { port, sd } = await startServer(t);
+  const address = `127.0.0.1:${port}`;
+  const info = await readFsHeapInfo(address, '0x40000020');
+  assert.deepEqual(info, {
+    address: '0x40000020',
+    base: '0x40000000',
+    size: '65536',
+    type: 'Heap',
+    permissions: 'rw-',
+    readable: true,
+  });
+  const code = await readFsHeapInfo(address, '0x50000000');
+  assert.equal(code.type, 'CodeStatic');
+  assert.equal(code.readable, false);
+
+  assert.equal((await readFsHeapBytes(address, '0x40000004', 4)).toString('hex'), '04050607');
+  put(sd, 'fs-heap-data.bin', Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]));
+  assert.equal((await readFsHeapBytes(address, '0x40000000', 4)).toString('hex'), 'aabbccdd');
+
+  await assert.rejects(() => readFsHeapBytes(address, '0x10000000', 4),
+    (error) => error.code === 'fs_heap_unmapped');
+  await assert.rejects(() => readFsHeapBytes(address, '0x50000000', 4),
+    (error) => error.code === 'fs_heap_not_readable');
+  await assert.rejects(() => readFsHeapBytes(address, '0x4000fff0', 32),
+    (error) => error.code === 'fs_heap_invalid_range');
+  put(sd, 'fs-heap-unavailable', '');
+  await assert.rejects(() => readFsHeapInfo(address, '0x40000000'),
+    (error) => error.code === 'fs_heap_unavailable');
 });
 
  test('memory watch records samples and reports changed bytes', options, async (t) => {
