@@ -26,7 +26,7 @@ You need Node.js 22 or later on the PC, and a recent kaiHEN on the console. The 
 2. Install `khtools` on the PC:
 
    ```sh
-   npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.3.0/kaihen-remote-devtools-0.3.0.tgz
+   npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.4.0/kaihen-remote-devtools-0.4.0.tgz
    ```
 
    You can now run `khtools` from any folder.
