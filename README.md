@@ -10,7 +10,7 @@
 
 </div>
 
-Update and restart your plugins, take screenshots, record videos and transfer files, all from your PC's terminal.
+Update and restart your plugins, send controller input, inspect memory and CPU load, take screenshots, record videos and transfer files, all from your PC's terminal.
 
 There are two parts to install: a kaiHEN plugin that runs on the console, and `khtools`, the command that talks to it over your local network.
 
@@ -91,6 +91,50 @@ The video is in 1080p at 30 FPS, without sound. For smoother movement, `khtools 
 
 You can update and restart plugins while you record, but not take a screenshot, and the cards of `khtools` do not appear. The PC receives the video in the background, so you can close the terminal. If the connection is lost, `video stop` still saves what arrived before.
 
+### Inspect memory
+
+Memory commands read the running application's code and data through kaiHEN. The
+application needs an `ldr:ro` session, as games do while kaiHEN's attach module is
+on. Heap memory is not readable.
+
+```sh
+khtools memory info 0x0A804120
+khtools memory read 0x0A804120 64
+khtools memory read 0x0A804120 4096 player.bin
+```
+
+`memory info` shows the region containing an address, its permissions and whether it
+can be read. `memory read` prints a hexdump of up to 256 bytes, or saves up to 4 MiB
+when you give a destination. A destination is never overwritten without `--overwrite`.
+
+To watch a small value change while you reproduce something on the console:
+
+```sh
+khtools memory watch start --address 0x0A804120 --size 16 --interval 250
+# reproduce the change on the console
+khtools memory watch stop changes.jsonl
+```
+
+`watch` accepts 1 to 65,536 bytes and samples every 100 to 60,000 ms. Samples are
+written as JSON Lines on the PC. If the console disappears during the watch, the
+samples already received are still saved and the command returns code 3.
+
+The `fs-heap` CLI command is disabled in this version because kaiHEN 1.0.0 cannot read the
+FS heap (`0xd401`). Its code and HTTP endpoints remain for future support. The detailed
+diagnostic contract is in [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md).
+
+### Monitor CPU load
+
+```sh
+khtools monitor
+khtools monitor --interval 500 --duration 5000 --jsonl
+```
+
+`monitor` shows the load of each CPU core available to the plugin. It stops after
+`--duration`, or with Ctrl-C. With `--jsonl`, it writes one JSON object per sample.
+This needs kaiHEN 1.0.0 and its all-core plugin runtime; a plugin on the single-core
+fallback reports only the cores it can actually sample.
+
 ### Control the console
 
 Send a sequence to a virtual controller that stays connected between commands:
@@ -162,6 +206,11 @@ If the new build crashes, put a working NSO back on the SD card from your PC.
 | `download <sd-path> [dest]` | Copies a file from the SD card |
 | `delete <sd-path>` | Deletes a file or an empty folder. Add `--recursive` for a full one |
 | `screenshot [dest]` | Saves the console's screen as a JPEG |
+| `memory info <address>` | Shows the application memory region containing an address |
+| `memory read <address> <size> [dest]` | Reads application code or data, as a hexdump or a binary file |
+| `memory watch start` | Starts sampling a small memory range every interval |
+| `memory watch stop [dest]` | Stops sampling and saves the samples on the PC |
+| `monitor` | Shows CPU load per core |
 | `input <action>...` | Sends a sequence to the virtual controller |
 | `input --file <path>` | Runs a sequence from a text file |
 | `input disconnect` | Disconnects the virtual controller |
@@ -176,6 +225,11 @@ Without `[dest]`, files land in the current folder. `upload` and `delete` refuse
 | `--overwrite` | Replaces the file if it already exists |
 | `--60fps` | Makes `video start` record in 720p at 60 FPS |
 | `--file <path>` | Reads an input sequence from a text file |
+| `--address <address>` | Memory address for `memory watch start` |
+| `--size <bytes>` | Number of bytes for `memory watch start` |
+| `--interval <ms>` | Sampling interval for `memory watch` and `monitor` |
+| `--duration <ms>` | Stops `monitor` after this duration |
+| `--jsonl` | Writes one JSON object per sample for `monitor` |
 | `--recursive`, `-r` | Makes `delete` remove a folder and everything in it |
 | `--console <host[:port]>` | Uses another console for this command |
 | `--json` | Prints the result as JSON |
@@ -202,7 +256,7 @@ The console handles one command at a time, so a long transfer delays the others.
 
 ## Build from source
 
-You need devkitPro with devkitA64, `elf2nso` and libounce, plus libkaihen built from kaiHEN's `main` branch.
+You need devkitPro with devkitA64, `elf2nso` and libounce, plus libkaihen built from kaiHEN's `main` branch (1.0.0 or newer for the CPU monitor).
 
 ```sh
 make
