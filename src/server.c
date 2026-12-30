@@ -14,6 +14,7 @@
 #include "connection.h"
 #include "files.h"
 #include "http.h"
+#include "input.h"
 #include "platform.h"
 #include "sw2log.h"
 #include "video.h"
@@ -133,6 +134,8 @@ static const Route g_routes[] = {
     {"PUT", "/api/v1/files", filesUpload},
     {"DELETE", "/api/v1/files", filesDelete},
     {"POST", "/api/v1/screenshot", sendScreenshot},
+    {"POST", "/api/v1/input", inputHandle},
+    {"POST", "/api/v1/input/disconnect", inputDisconnectHandle},
     {"POST", "/api/v1/video", videoStart},
     {"POST", "/api/v1/video/stop", videoStop},
 };
@@ -239,5 +242,6 @@ void serverRun(uint16_t port) {
         serveListener(listener);
         close(listener);
     }
+    inputExit();
     videoExit();
 }

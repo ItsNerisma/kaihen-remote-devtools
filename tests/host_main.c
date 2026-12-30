@@ -291,6 +291,57 @@ FileResult platformCloseFile(void) {
     return lastResult(close(g_file) == 0);
 }
 
+/* ----- Virtual controller ----- */
+
+static bool g_input_connected;
+
+static void appendInputTrace(const char* line) {
+    char path[4096];
+    FILE* file = fopen(hostPath(path, "/input-states.txt"), "a");
+    if (file == NULL) {
+        abort();
+    }
+    fputs(line, file);
+    fclose(file);
+}
+
+InputPlatformResult platformInputEnsureConnected(char* message, size_t message_size) {
+    char path[4096];
+    if (access(hostPath(path, "/no-input"), F_OK) == 0) {
+        snprintf(message, message_size, "Opening the HID debug service failed (0x1)");
+        return InputPlatform_Unavailable;
+    }
+    if (!g_input_connected) {
+        g_input_connected = true;
+        appendInputTrace("connect\n");
+    }
+    return InputPlatform_Ok;
+}
+
+InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t right,
+                                       char* message, size_t message_size) {
+    if (!g_input_connected) {
+        snprintf(message, message_size, "The virtual controller is not connected.");
+        return InputPlatform_Failed;
+    }
+    char line[96];
+    snprintf(line, sizeof(line), "state %08x %u %u\n", buttons, (unsigned)left, (unsigned)right);
+    appendInputTrace(line);
+    return InputPlatform_Ok;
+}
+
+bool platformInputIsConnected(void) {
+    return g_input_connected;
+}
+
+bool platformInputDisconnect(void) {
+    if (g_input_connected) {
+        g_input_connected = false;
+        appendInputTrace("disconnect\n");
+    }
+    return true;
+}
+
 /* ----- Screen ----- */
 
 /* Keeps the cards in a file of the simulated SD card, for the tests to read. */

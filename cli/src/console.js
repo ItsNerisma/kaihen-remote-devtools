@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { CliError, ExitCode } from './errors.js';
@@ -65,8 +66,9 @@ async function errorFromResponse(host, response) {
   if (typeof error?.code !== 'string') {
     return new CliError('invalid_response', `${host} did not answer as kaihen-remote-devtools (HTTP ${response.statusCode}).`);
   }
-  const exitCode = error.code === 'unknown_result' ? ExitCode.incomplete : ExitCode.failure;
-  return new CliError(error.code, String(error.message), exitCode);
+  const incomplete = error.code === 'unknown_result' || error.code === 'input_interrupted' ||
+    error.code === 'input_apply_failed' || error.code === 'input_cleanup_failed';
+  return new CliError(error.code, String(error.message), incomplete ? ExitCode.incomplete : ExitCode.failure);
 }
 
 /**
@@ -219,4 +221,23 @@ export function recordVideo(address, mode, onStart, write) {
 /** Ends the video, whoever started it. Returns { stopped }, false if there was none. */
 export function stopVideo(address) {
   return send(address, { method: 'POST', path: '/api/v1/video/stop', timeout: TIMEOUT_MS.query }, readJson);
+}
+
+/** Sends one compiled input sequence. `body` is a Buffer; the console plays it locally. */
+export function sendInputSequence(address, body, totalMs) {
+  return send(address, {
+    method: 'POST',
+    path: '/api/v1/input',
+    body: { size: body.length, stream: Readable.from(body) },
+    timeout: totalMs + 15_000,
+  }, readJson);
+}
+
+/** Disconnects the persistent virtual controller, if one exists. */
+export function disconnectInput(address) {
+  return send(address, {
+    method: 'POST',
+    path: '/api/v1/input/disconnect',
+    timeout: TIMEOUT_MS.query,
+  }, readJson);
 }

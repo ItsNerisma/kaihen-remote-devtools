@@ -1,2 +1,4 @@
 /build/
 /third_party/sw2-notify-lib/build/
+/tests/input_probe/build/
+/tests/input_probe/*.nro

@@ -91,6 +91,34 @@ The video is in 1080p at 30 FPS, without sound. For smoother movement, `khtools 
 
 You can update and restart plugins while you record, but not take a screenshot, and the cards of `khtools` do not appear. The PC receives the video in the background, so you can close the terminal. If the connection is lost, `video stop` still saves what arrived before.
 
+### Control the console
+
+Send a sequence to a virtual controller that stays connected between commands:
+
+```sh
+khtools input A
+khtools input HOME 1000 RIGHT RIGHT A
+khtools input ZL+A:500
+khtools input hold:ZL A A release:ZL
+khtools input LS_UP:1000
+```
+
+A button is pressed for 80 ms by default, with a 50 ms gap before the next action. A duration after `:` applies to the whole action, and a number on its own waits for that many milliseconds. `hold:<input>` keeps an input active until `release:<input>` or the end of the sequence. Inputs are `A B X Y L R ZL ZR PLUS MINUS L3 R3 HOME CAPTURE UP DOWN LEFT RIGHT`. `LS_*` and `RS_*` name the eight stick directions, such as `LS_UP`, `LS_DOWN_LEFT` or `RS_RIGHT`. Input names ignore case.
+
+Run a sequence from a file, with spaces and line breaks separating actions and `#` for comments:
+
+```sh
+khtools input --file navigation.txt
+```
+
+Disconnect the virtual controller when you are done:
+
+```sh
+khtools input disconnect
+```
+
+The command answers when the sequence has finished, so a following `screenshot` sees its result. While a sequence runs, other commands wait for it to finish. The virtual controller stays connected at rest until `input disconnect` or the plugin exits.
+
 ### Copy any other file
 
 `upload` and `download` work with any file on the SD card, not just plugins and logs:
@@ -134,6 +162,9 @@ If the new build crashes, put a working NSO back on the SD card from your PC.
 | `download <sd-path> [dest]` | Copies a file from the SD card |
 | `delete <sd-path>` | Deletes a file or an empty folder. Add `--recursive` for a full one |
 | `screenshot [dest]` | Saves the console's screen as a JPEG |
+| `input <action>...` | Sends a sequence to the virtual controller |
+| `input --file <path>` | Runs a sequence from a text file |
+| `input disconnect` | Disconnects the virtual controller |
 | `video start` | Starts recording the screen |
 | `video stop [dest]` | Stops recording and saves an MP4 |
 | `config address <host>` | Saves the console's address |
@@ -144,6 +175,7 @@ Without `[dest]`, files land in the current folder. `upload` and `delete` refuse
 | --- | --- |
 | `--overwrite` | Replaces the file if it already exists |
 | `--60fps` | Makes `video start` record in 720p at 60 FPS |
+| `--file <path>` | Reads an input sequence from a text file |
 | `--recursive`, `-r` | Makes `delete` remove a folder and everything in it |
 | `--console <host[:port]>` | Uses another console for this command |
 | `--json` | Prints the result as JSON |
@@ -187,6 +219,8 @@ To test both parts on the PC, with a C compiler and Node.js:
 ```sh
 make test
 ```
+
+For a manual check on the console, `make -C tests/input_probe` builds a small NRO that displays the controller state and logs it to `/switch/input-probe/input-probe.log`.
 
 ## Credits
 

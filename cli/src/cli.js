@@ -1,10 +1,13 @@
+import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { resolveAddress, saveAddress } from './config.js';
-import { captureScreen, deleteFile, downloadFile, runPluginAction, uploadFile } from './console.js';
+import { captureScreen, deleteFile, disconnectInput, downloadFile, runPluginAction,
+  sendInputSequence, uploadFile } from './console.js';
 import { CliError, ExitCode, usageError } from './errors.js';
+import { compileInput, encodeInput, readInputFile } from './input.js';
 import { mergeInventory } from './inventory.js';
 import { datedName, openForUpload, saveFile, sdDestination } from './local-files.js';
 import { discardRecording, encodeRecording, endRecording, findRecording, startRecording } from './video.js';
@@ -34,12 +37,21 @@ Video (needs FFmpeg on the PC):
                                still work meanwhile, except screenshot
   video stop [dest]            Stop recording and save an MP4, in the current folder by default
 
+Input:
+  input <action>...            Send a virtual controller sequence, for example "A 500 RIGHT" or
+                               "hold:ZL LS_UP:1000 A release:ZL". Durations are in milliseconds
+  input --file <path>          Run a sequence from a text file. Spaces and line breaks separate
+                               actions; # starts a comment to the end of the line
+  input disconnect             Disconnect the virtual controller. It stays connected between
+                               input commands until this command or the plugin stops
+
 Setup:
   config address <host>        Save the console address
 
 Options:
   --overwrite                  Let upload, download, screenshot or video stop replace an existing file
   --60fps                      Let video start record in 720p at 60 FPS
+  --file <path>                Read an input sequence from this text file
   -r, --recursive              Let delete remove a folder and everything in it
   --console <host[:port]>      Use this console once, instead of KAIHEN_CONSOLE or the saved address
   --json                       Write the result as JSON on standard output
@@ -221,6 +233,31 @@ async function video(args, options, io) {
   return ExitCode.incomplete;
 }
 
+async function input(args, options, io) {
+  if (options.file !== undefined) {
+    if (args.length > 0) throw usageError('Use input actions or --file <path>, not both.');
+    const text = await readInputFile(options.file, readFile);
+    const compiled = compileInput(text, { source: options.file, comments: true });
+    const address = await resolveAddress(io.env, options.console);
+    const result = await sendInputSequence(address, encodeInput(compiled.states), compiled.totalMs);
+    return report(io, options, result, `Input sequence completed in ${result.durationMs} ms.`);
+  }
+  if (args.length === 0) {
+    throw usageError('Expected input actions, --file <path>, or disconnect.');
+  }
+  if (args[0] === 'disconnect') {
+    if (args.length !== 1) throw usageError('Expected "input disconnect".');
+    const address = await resolveAddress(io.env, options.console);
+    await disconnectInput(address);
+    return report(io, options, { connected: false }, 'Virtual controller disconnected.');
+  }
+  // A quoted sequence arrives as one argument; joining keeps both forms equivalent.
+  const compiled = compileInput(args.join(' '), { comments: false });
+  const address = await resolveAddress(io.env, options.console);
+  const result = await sendInputSequence(address, encodeInput(compiled.states), compiled.totalMs);
+  return report(io, options, result, `Input sequence completed in ${result.durationMs} ms.`);
+}
+
 async function config(args, options, io) {
   if (args.length !== 2 || args[0] !== 'address') {
     throw usageError('Expected "config address <host>".');
@@ -245,6 +282,7 @@ const COMMANDS = {
   delete: remove,
   screenshot,
   video,
+  input,
   config,
 };
 
@@ -259,6 +297,7 @@ async function dispatch(argv, io) {
         json: { type: 'boolean' },
         overwrite: { type: 'boolean', default: false },
         '60fps': { type: 'boolean', default: false },
+        file: { type: 'string' },
         recursive: { type: 'boolean', short: 'r', default: false },
         help: { type: 'boolean', short: 'h' },
       },

@@ -523,3 +523,67 @@ test('video reports a refused capture and leaves nothing behind', videoOptions, 
   assert.equal((await video(['stop'])).body.error.code, 'no_video');
   assert.equal((await video(['pause'])).code, 2);
 });
+
+test('input sequences run locally and keep one virtual controller connected', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  const first = await run(port, ['input', 'A', 'B'], pc);
+  assert.equal(first.code, 0);
+  assert.deepEqual(
+    { steps: first.body.steps, durationMs: first.body.durationMs, connected: first.body.connected },
+    { steps: 3, durationMs: 210, connected: true },
+  );
+  const second = await run(port, ['input', 'LS_UP:1000'], pc);
+  assert.equal(second.code, 0);
+  assert.equal(second.body.durationMs, 1000);
+
+  const trace = readFileSync(join(sd, 'input-states.txt'), 'utf8');
+  assert.equal((trace.match(/^connect$/gm) ?? []).length, 1);
+  assert.match(trace, /state 00000001 0 0/);
+  assert.match(trace, /state 00000002 0 0/);
+  assert.match(trace, /state 00000000 1 0/);
+  assert.match(trace, /state 00000000 0 0/);
+
+  const disconnected = await run(port, ['input', 'disconnect'], pc);
+  assert.equal(disconnected.code, 0);
+  assert.equal(disconnected.body.connected, false);
+  // Idempotent: a second disconnect succeeds and writes nothing.
+  assert.equal((await run(port, ['input', 'disconnect'], pc)).code, 0);
+  assert.equal((readFileSync(join(sd, 'input-states.txt'), 'utf8').match(/^disconnect$/gm) ?? []).length, 1);
+
+  const before = readFileSync(join(sd, 'input-states.txt'), 'utf8');
+  const invalid = await run(port, ['input', 'A', 'UNKNOWN'], pc);
+  assert.equal(invalid.code, 2);
+  assert.equal(invalid.body.error.code, 'usage');
+  assert.equal(readFileSync(join(sd, 'input-states.txt'), 'utf8'), before);
+});
+
+test('input reports an unavailable controller and rejects malformed bodies', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  put(sd, 'no-input', '');
+  const unavailable = await run(port, ['input', 'A'], pc);
+  assert.equal(unavailable.code, 1);
+  assert.equal(unavailable.body.error.code, 'input_unavailable');
+  assert.equal(existsSync(join(sd, 'input-states.txt')), false);
+
+  const header = 'POST /api/v1/input HTTP/1.1\r\nHost: x\r\nX-Kaihen-Remote-Devtools: 1\r\nContent-Length: 12\r\n\r\n';
+  const bad = Buffer.alloc(12);
+  bad.writeUInt32LE(0, 8); // duration 0
+  const answer = await exchange(port, Buffer.concat([Buffer.from(header), bad]));
+  assert.match(answer, /^HTTP\/1\.1 422 /);
+  assert.match(answer, /input_invalid_sequence/);
+  assert.equal(existsSync(join(sd, 'input-states.txt')), false);
+
+  const tooLarge = await exchange(port,
+    'POST /api/v1/input HTTP/1.1\r\nHost: x\r\nX-Kaihen-Remote-Devtools: 1\r\nContent-Length: 999999\r\n\r\n');
+  assert.match(tooLarge, /^HTTP\/1\.1 413 /);
+});
+
+test('an input macro file runs from the command line', options, async (t) => {
+  const { port, pc, sd } = await startServer(t);
+  const file = put(pc, 'nav.txt', '# navigate\nhold:ZL\nA # press A\nrelease:ZL\n');
+  const { code, body } = await run(port, ['input', '--file', file], pc);
+  assert.equal(code, 0);
+  assert.equal(body.durationMs, 80);
+  const trace = readFileSync(join(sd, 'input-states.txt'), 'utf8');
+  assert.match(trace, /state 00000041 0 0/);
+});

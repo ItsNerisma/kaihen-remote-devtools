@@ -106,6 +106,22 @@ void platformNotify(const char* title, const char* text);
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size);
 
+/* ----- Virtual controller -----
+ * The console keeps one controller across commands until Disconnect releases it.
+ * Errors are logged by the implementation; message is safe to put in JSON. */
+
+typedef enum {
+    InputPlatform_Ok,
+    InputPlatform_Unavailable,
+    InputPlatform_Failed,
+} InputPlatformResult;
+
+InputPlatformResult platformInputEnsureConnected(char* message, size_t message_size);
+InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t right,
+                                       char* message, size_t message_size);
+bool platformInputIsConnected(void);
+bool platformInputDisconnect(void);
+
 /* ----- Video -----
  * Prepare runs on the server's thread. The rest runs on the video's thread, with one
  * capture at a time. */
