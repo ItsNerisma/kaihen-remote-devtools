@@ -160,8 +160,9 @@ void platformNotify(const char* title, const char* text);
 bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
                            char* message, size_t message_size);
 
-/* ----- Virtual controller -----
- * The console keeps one controller across commands until Disconnect releases it.
+/* ----- Controller input -----
+ * Input goes to the Joy-Con 2 attached to the console, or else to a virtual Pro
+ * Controller that stays connected across commands until Disconnect releases it.
  * Errors are logged by the implementation; message is safe to put in JSON. */
 
 typedef enum {
@@ -171,9 +172,9 @@ typedef enum {
     InputPlatform_Failed,
 } InputPlatformResult;
 
-/* If the application refuses the virtual controller, turns off player 1's
- * controllers and tries again. *out_turned_off tells whether any was turned
- * off, even when the result is an error. */
+/* Chooses the controller again for each call. If the application refuses the
+ * virtual one, turns off player 1's controllers and tries again. *out_turned_off
+ * tells whether any was turned off, even when the result is an error. */
 InputPlatformResult platformInputEnsureConnected(bool* out_turned_off, char* message,
                                                  size_t message_size);
 InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t right,

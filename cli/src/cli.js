@@ -55,7 +55,7 @@ Monitor:
                                Show CPU load per core. Stops after --duration or Ctrl-C
 
 Input:
-  input <action>...            Send a virtual controller sequence, for example "A 500 RIGHT" or
+  input <action>...            Send a controller sequence, for example "A 500 RIGHT" or
                                "hold:ZL LS_UP:1000 A release:ZL". Durations are in milliseconds
   input --file <path>          Run a sequence from a text file. Spaces and line breaks separate
                                actions; # starts a comment to the end of the line

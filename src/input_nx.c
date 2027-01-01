@@ -17,12 +17,34 @@
  * does when the application has no free player slot. */
 #define INPUT_RESULT_NOT_ATTACHED 0x1c24cau
 
+/* Joy-Con 2 device types seen in hid:dbg on system 23.0.1. The SDK does not name them. */
+#define INPUT_TYPE_JOYCON2_RIGHT 33
+#define INPUT_TYPE_JOYCON2_LEFT 34
+
+#define INPUT_LEFT_JOYCON_BUTTONS                                                     \
+    (INPUT_BUTTON_L | INPUT_BUTTON_ZL | INPUT_BUTTON_MINUS | INPUT_BUTTON_L3 |        \
+     INPUT_BUTTON_CAPTURE | INPUT_BUTTON_UP | INPUT_BUTTON_DOWN | INPUT_BUTTON_LEFT | \
+     INPUT_BUTTON_RIGHT)
+#define INPUT_RIGHT_JOYCON_BUTTONS (INPUT_BUTTON_ALL & ~INPUT_LEFT_JOYCON_BUTTONS)
+
+typedef struct {
+    HiddbgHdlsHandle handle;
+    HiddbgHdlsState state; /* as HID had it before the command */
+} AttachedJoyCon;
+
 static _Alignas(0x1000) uint8_t g_work_buffer[INPUT_HDLS_WORK_BYTES];
 static HiddbgHdlsSessionId g_session;
 static HiddbgHdlsHandle g_handle;
 static bool g_service_ready;
 static bool g_work_ready;
-static bool g_device_ready;
+static bool g_device_ready; /* the virtual Pro Controller is connected */
+
+/* In handheld mode with both Joy-Con attached, input is written into them: a virtual
+ * controller would be a new player, and applications would ask to choose one again. Do not
+ * attach virtual Joy-Con with the Rail interface instead: that crashed HID on 23.0.1. */
+static bool g_use_joycon;
+static AttachedJoyCon g_left_joycon;
+static AttachedJoyCon g_right_joycon;
 
 static void setError(char* out, size_t size, const char* step, Result rc) {
     if (out != NULL && size > 0) {
@@ -36,23 +58,33 @@ static void logResult(const char* step, Result rc) {
     }
 }
 
-static void releaseResources(bool detach) {
-    if (detach && g_device_ready) {
-        const Result rc = hiddbgDetachHdlsVirtualDevice(g_handle);
-        logResult("detach virtual controller", rc);
-        g_device_ready = false;
+static bool detachProController(void) {
+    if (!g_device_ready) {
+        return true;
     }
+    const Result rc = hiddbgDetachHdlsVirtualDevice(g_handle);
+    logResult("detach virtual controller", rc);
+    g_device_ready = false;
+    memset(&g_handle, 0, sizeof(g_handle));
+    return R_SUCCEEDED(rc);
+}
+
+/* Returns whether every step succeeded. Everything is released either way. */
+static bool releaseResources(void) {
+    bool ok = detachProController();
     if (g_work_ready) {
         const Result rc = hiddbgReleaseHdlsWorkBuffer(g_session);
         logResult("release HDLS work buffer", rc);
+        ok = ok && R_SUCCEEDED(rc);
         g_work_ready = false;
     }
     if (g_service_ready) {
         hiddbgExit();
         g_service_ready = false;
     }
+    g_use_joycon = false;
     memset(&g_session, 0, sizeof(g_session));
-    memset(&g_handle, 0, sizeof(g_handle));
+    return ok;
 }
 
 static u64 toHidButtons(uint32_t buttons) {
@@ -97,7 +129,7 @@ static HidAnalogStickState stickState(uint8_t direction) {
     return state;
 }
 
-static Result sendState(uint32_t buttons, uint8_t left, uint8_t right) {
+static Result sendProState(uint32_t buttons, uint8_t left, uint8_t right) {
     HiddbgHdlsState state;
     memset(&state, 0, sizeof(state));
     state.battery_level = 4;
@@ -110,15 +142,32 @@ static Result sendState(uint32_t buttons, uint8_t left, uint8_t right) {
     return rc;
 }
 
+static Result sendJoyConState(uint32_t buttons, uint8_t left, uint8_t right) {
+    HiddbgHdlsState state = g_left_joycon.state;
+    state.buttons = toHidButtons(buttons & INPUT_LEFT_JOYCON_BUTTONS);
+    state.analog_stick_l = stickState(left);
+    const Result left_rc = hiddbgSetHdlsState(g_left_joycon.handle, &state);
+    logResult("set left Joy-Con state", left_rc);
+
+    /* Sent even after a failure, so that a neutral state releases both sides. */
+    state = g_right_joycon.state;
+    state.buttons = toHidButtons(buttons & INPUT_RIGHT_JOYCON_BUTTONS);
+    state.analog_stick_r = stickState(right);
+    const Result right_rc = hiddbgSetHdlsState(g_right_joycon.handle, &state);
+    logResult("set right Joy-Con state", right_rc);
+    return R_FAILED(left_rc) ? left_rc : right_rc;
+}
+
 static InputPlatformResult applyState(uint32_t buttons, uint8_t left, uint8_t right,
                                       char* message, size_t message_size) {
-    if (!g_device_ready) {
+    if (!g_use_joycon && !g_device_ready) {
         if (message != NULL && message_size > 0) {
             snprintf(message, message_size, "The virtual controller is not connected.");
         }
         return InputPlatform_Failed;
     }
-    const Result rc = sendState(buttons, left, right);
+    const Result rc = g_use_joycon ? sendJoyConState(buttons, left, right)
+                                   : sendProState(buttons, left, right);
     if (R_FAILED(rc)) {
         setError(message, message_size, "Applying the input", rc);
         return InputPlatform_Failed;
@@ -126,10 +175,10 @@ static InputPlatformResult applyState(uint32_t buttons, uint8_t left, uint8_t ri
     return InputPlatform_Ok;
 }
 
-/* Sends the neutral state to learn whether HID still has the controller.
+/* Sends the neutral state to learn whether HID still has the Pro Controller.
  * Releases everything if it does not. */
 static InputPlatformResult checkAttached(char* message, size_t message_size) {
-    const Result rc = sendState(0, INPUT_STICK_NONE, INPUT_STICK_NONE);
+    const Result rc = sendProState(0, INPUT_STICK_NONE, INPUT_STICK_NONE);
     if (R_SUCCEEDED(rc)) {
         return InputPlatform_Ok;
     }
@@ -138,11 +187,14 @@ static InputPlatformResult checkAttached(char* message, size_t message_size) {
     if (removed) {
         g_device_ready = false;
     }
-    releaseResources(!removed);
+    releaseResources();
     return removed ? InputPlatform_Refused : InputPlatform_Failed;
 }
 
-static InputPlatformResult attachController(char* message, size_t message_size) {
+static InputPlatformResult openSession(char* message, size_t message_size) {
+    if (g_work_ready) {
+        return InputPlatform_Ok;
+    }
     memset(g_work_buffer, 0, sizeof(g_work_buffer));
     Result rc = hiddbgInitialize();
     if (R_FAILED(rc)) {
@@ -156,12 +208,20 @@ static InputPlatformResult attachController(char* message, size_t message_size) 
     rc = hiddbgAttachHdlsWorkBuffer(&session, g_work_buffer, sizeof(g_work_buffer));
     if (R_FAILED(rc)) {
         logResult("attach HDLS work buffer", rc);
-        releaseResources(false);
+        releaseResources();
         setError(message, message_size, "Preparing the virtual controller", rc);
         return InputPlatform_Failed;
     }
     g_session = session;
     g_work_ready = true;
+    return InputPlatform_Ok;
+}
+
+static InputPlatformResult attachController(char* message, size_t message_size) {
+    const InputPlatformResult opened = openSession(message, message_size);
+    if (opened != InputPlatform_Ok) {
+        return opened;
+    }
 
     HiddbgHdlsDeviceInfo device;
     memset(&device, 0, sizeof(device));
@@ -173,10 +233,10 @@ static InputPlatformResult attachController(char* message, size_t message_size) 
     device.colorRightGrip = 0xff002814u;
 
     HiddbgHdlsHandle handle = {0};
-    rc = hiddbgAttachHdlsVirtualDevice(&handle, &device);
+    const Result rc = hiddbgAttachHdlsVirtualDevice(&handle, &device);
     if (R_FAILED(rc)) {
         logResult("attach virtual controller", rc);
-        releaseResources(false);
+        releaseResources();
         setError(message, message_size, "Connecting the virtual controller", rc);
         return InputPlatform_Failed;
     }
@@ -195,6 +255,69 @@ static InputPlatformResult attachController(char* message, size_t message_size) 
         logLine("input: virtual controller connected");
     }
     return settled;
+}
+
+/* In the dock, HID still lists the attached Joy-Con but applications do not receive
+ * their input. If the mode is unknown, the virtual Pro Controller is the safe choice. */
+static bool inHandheldMode(void) {
+    Result rc = ommInitialize();
+    if (R_FAILED(rc)) {
+        logResult("initialize omm", rc);
+        return false;
+    }
+    OmmOperationMode mode = OmmOperationMode_Console;
+    rc = ommGetOperationMode(&mode);
+    logResult("get operation mode", rc);
+    ommExit();
+    return R_SUCCEEDED(rc) && mode == OmmOperationMode_Handheld;
+}
+
+/* Needs an open session. Returns whether both Joy-Con 2 are attached to the console. */
+static bool findAttachedJoyCon(void) {
+    static HiddbgHdlsStateList list;
+    memset(&list, 0, sizeof(list));
+    const Result rc = hiddbgDumpHdlsStates(g_session, &list);
+    if (R_FAILED(rc)) {
+        logResult("list controllers", rc);
+        /* The session may be dead: the Pro Controller must open a new one. */
+        releaseResources();
+        return false;
+    }
+    bool left_found = false;
+    bool right_found = false;
+    const int capacity = (int)(sizeof(list.entries) / sizeof(list.entries[0]));
+    for (int i = 0; i < list.total_entries && i < capacity; i++) {
+        const HiddbgHdlsStateListEntry* entry = &list.entries[i];
+        if (entry->device.npadInterfaceType != HidNpadInterfaceType_Rail) {
+            continue;
+        }
+        const AttachedJoyCon joycon = {entry->handle, entry->state};
+        if (entry->device.deviceType == INPUT_TYPE_JOYCON2_LEFT) {
+            g_left_joycon = joycon;
+            left_found = true;
+        } else if (entry->device.deviceType == INPUT_TYPE_JOYCON2_RIGHT) {
+            g_right_joycon = joycon;
+            right_found = true;
+        }
+    }
+    return left_found && right_found;
+}
+
+/* Returns whether input now goes to the attached Joy-Con. */
+static bool selectAttachedJoyCon(void) {
+    const bool was_used = g_use_joycon;
+    g_use_joycon = false;
+    char message[128];
+    if (!inHandheldMode() || openSession(message, sizeof(message)) != InputPlatform_Ok ||
+        !findAttachedJoyCon()) {
+        return false;
+    }
+    detachProController();
+    g_use_joycon = true;
+    if (!was_used) {
+        logLine("input: using the attached Joy-Con");
+    }
+    return true;
 }
 
 /* Returns whether at least one controller was turned off. Joy-Con used as a
@@ -227,6 +350,10 @@ static bool turnOffPlayerOne(void) {
 InputPlatformResult platformInputEnsureConnected(bool* out_turned_off, char* message,
                                                  size_t message_size) {
     *out_turned_off = false;
+    /* Checked for each command: the console may have been docked, or the Joy-Con removed. */
+    if (selectAttachedJoyCon()) {
+        return InputPlatform_Ok;
+    }
     /* An application started since the last command may have removed the
      * controller. */
     if (g_device_ready && checkAttached(message, message_size) == InputPlatform_Ok) {
@@ -251,36 +378,14 @@ InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t r
 }
 
 bool platformInputIsConnected(void) {
-    return g_device_ready;
+    return g_use_joycon || g_device_ready;
 }
 
 bool platformInputDisconnect(void) {
-    bool ok = true;
-    if (g_device_ready) {
-        const Result rc = hiddbgDetachHdlsVirtualDevice(g_handle);
-        if (R_FAILED(rc)) {
-            logResult("detach virtual controller", rc);
-            ok = false;
-        }
-    }
-    if (g_work_ready) {
-        const Result rc = hiddbgReleaseHdlsWorkBuffer(g_session);
-        if (R_FAILED(rc)) {
-            logResult("release HDLS work buffer", rc);
-            ok = false;
-        }
-    }
-    if (g_service_ready) {
-        hiddbgExit();
-    }
-    const bool was_connected = g_device_ready;
-    g_device_ready = false;
-    g_work_ready = false;
-    g_service_ready = false;
-    memset(&g_session, 0, sizeof(g_session));
-    memset(&g_handle, 0, sizeof(g_handle));
+    const bool was_connected = platformInputIsConnected();
+    const bool ok = releaseResources();
     if (was_connected) {
-        logLine("input: virtual controller disconnected ok=%d", ok ? 1 : 0);
+        logLine("input: disconnected ok=%d", ok ? 1 : 0);
     }
     return ok;
 }

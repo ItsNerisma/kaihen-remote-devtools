@@ -41,7 +41,7 @@ khtools input --file <path>
 khtools input disconnect
 ```
 
-Drive the console with a virtual controller.
+Drive the console with the attached Joy-Con 2 or a virtual controller.
 
 ## [Memory](memory.md)
 

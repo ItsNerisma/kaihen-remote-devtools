@@ -8,7 +8,7 @@ khtools input --file <path>
 khtools input disconnect
 ```
 
-Sends a sequence to a virtual controller on the console.
+Sends a sequence of button presses and stick movements to the console.
 
 ```sh
 khtools input A
@@ -60,21 +60,30 @@ HOME 1000
 RIGHT A
 ```
 
+## Which controller receives the input
+
+| Console | Input goes to |
+| --- | --- |
+| Handheld mode, both Joy-Con 2 attached | The attached Joy-Con 2. Applications see no new controller, so they do not ask you to choose one |
+| Any other case | A virtual Pro Controller, which applications see as another controller |
+
+`khtools` checks this for each command. In handheld mode, input goes to the attached Joy-Con 2 even if you play with a wireless controller: an application that only listens to the wireless one ignores it.
+
 ## Timing and connection
 
 The command answers when the sequence has finished, so a following `screenshot` sees its result. Other commands wait while a sequence runs.
 
-The virtual controller stays connected at rest between commands. Disconnect it when you are done:
+The virtual Pro Controller stays connected at rest between commands. Disconnect it when you are done:
 
 ```sh
 khtools input disconnect
 ```
 
-It also disconnects when the plugin exits.
+It also disconnects when the plugin exits, or when a command uses the attached Joy-Con 2. `input disconnect` never disconnects your Joy-Con.
 
 ## When an application accepts one player only
 
-Some applications accept a single controller. If yours is already connected, the console refuses the virtual one. `khtools` then turns off player 1's controller, takes its place and tells you. It never does so when the virtual controller is accepted.
+This section applies to the virtual Pro Controller only. Some applications accept a single controller. If yours is already connected, the console refuses the virtual one. `khtools` then turns off player 1's controller, takes its place and tells you. It never does so when the virtual controller is accepted.
 
 To use your own controller again, run `khtools input disconnect`, then press one of its buttons. While the virtual controller is connected, the application refuses yours.
 
