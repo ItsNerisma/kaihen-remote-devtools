@@ -1,6 +1,6 @@
 {
   "name": "kaihen-remote-devtools",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "license": "MIT",
   "private": true,
   "description": "Manage kaiHEN plugins on a Switch 2 from a terminal",

@@ -30,7 +30,7 @@ Copy [`kaihen-remote-devtools.nso`](https://github.com/ItsNerisma/kaihen-remote-
 Install `khtools`, give it your console's IP address, and check that the console answers:
 
 ```sh
-npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.4.1/kaihen-remote-devtools-0.4.1.tgz
+npm install -g https://github.com/ItsNerisma/kaihen-remote-devtools/releases/download/v0.5.0/kaihen-remote-devtools-0.5.0.tgz
 khtools config address 192.168.1.20
 khtools list
 ```
