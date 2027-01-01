@@ -779,6 +779,26 @@ test('input reports an unavailable controller and rejects malformed bodies', opt
   assert.match(tooLarge, /^HTTP\/1\.1 413 /);
 });
 
+test('input takes the place of player 1 only when it is refused', options, async (t) => {
+  const { port, sd, pc } = await startServer(t);
+  const free = await run(port, ['input', 'A'], pc);
+  assert.equal(free.body.controllerTurnedOff, false);
+
+  put(sd, 'player-one', '');
+  const taken = await run(port, ['input', 'A'], pc);
+  assert.equal(taken.code, 0);
+  assert.equal(taken.body.controllerTurnedOff, true);
+  const trace = readFileSync(join(sd, 'input-states.txt'), 'utf8');
+  assert.match(trace, /turn off player 1\nconnect\nstate 00000001 0 0/);
+
+  put(sd, 'player-one-stays', '');
+  const refused = await run(port, ['input', 'A'], pc);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.body.error.code, 'input_refused');
+  // Nothing was played.
+  assert.equal(readFileSync(join(sd, 'input-states.txt'), 'utf8'), trace);
+});
+
 test('an input macro file runs from the command line', options, async (t) => {
   const { port, pc, sd } = await startServer(t);
   const file = put(pc, 'nav.txt', '# navigate\nhold:ZL\nA # press A\nrelease:ZL\n');

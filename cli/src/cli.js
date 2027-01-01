@@ -459,6 +459,13 @@ async function monitor(args, options, io) {
   return ExitCode.success;
 }
 
+function inputSummary(result) {
+  const done = `Input sequence completed in ${result.durationMs} ms.`;
+  if (!result.controllerTurnedOff) return done;
+  return `${done}\nPlayer 1's controller was turned off to make room for the virtual one. ` +
+    'Run "khtools input disconnect" before turning it back on.';
+}
+
 async function input(args, options, io) {
   if (options.file !== undefined) {
     if (args.length > 0) throw usageError('Use input actions or --file <path>, not both.');
@@ -466,7 +473,7 @@ async function input(args, options, io) {
     const compiled = compileInput(text, { source: options.file, comments: true });
     const address = await resolveAddress(io.env, options.console);
     const result = await sendInputSequence(address, encodeInput(compiled.states), compiled.totalMs);
-    return report(io, options, result, `Input sequence completed in ${result.durationMs} ms.`);
+    return report(io, options, result, inputSummary(result));
   }
   if (args.length === 0) {
     throw usageError('Expected input actions, --file <path>, or disconnect.');
@@ -481,7 +488,7 @@ async function input(args, options, io) {
   const compiled = compileInput(args.join(' '), { comments: false });
   const address = await resolveAddress(io.env, options.console);
   const result = await sendInputSequence(address, encodeInput(compiled.states), compiled.totalMs);
-  return report(io, options, result, `Input sequence completed in ${result.durationMs} ms.`);
+  return report(io, options, result, inputSummary(result));
 }
 
 async function config(args, options, io) {

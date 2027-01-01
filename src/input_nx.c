@@ -9,6 +9,13 @@
 
 #define INPUT_HDLS_WORK_BYTES 0x1000
 #define INPUT_ATTACH_SETTLE_MS 100
+#define INPUT_RETRY_COUNT 5
+#define INPUT_RETRY_DELAY_MS 200
+#define INPUT_PLAYER_PADS_MAX 4
+
+/* Observed from hid:dbg once HID has removed the virtual controller, which it
+ * does when the application has no free player slot. */
+#define INPUT_RESULT_NOT_ATTACHED 0x1c24cau
 
 static _Alignas(0x1000) uint8_t g_work_buffer[INPUT_HDLS_WORK_BYTES];
 static HiddbgHdlsSessionId g_session;
@@ -90,14 +97,7 @@ static HidAnalogStickState stickState(uint8_t direction) {
     return state;
 }
 
-static InputPlatformResult applyState(uint32_t buttons, uint8_t left, uint8_t right,
-                                      char* message, size_t message_size) {
-    if (!g_device_ready) {
-        if (message != NULL && message_size > 0) {
-            snprintf(message, message_size, "The virtual controller is not connected.");
-        }
-        return InputPlatform_Failed;
-    }
+static Result sendState(uint32_t buttons, uint8_t left, uint8_t right) {
     HiddbgHdlsState state;
     memset(&state, 0, sizeof(state));
     state.battery_level = 4;
@@ -106,18 +106,43 @@ static InputPlatformResult applyState(uint32_t buttons, uint8_t left, uint8_t ri
     state.analog_stick_l = stickState(left);
     state.analog_stick_r = stickState(right);
     const Result rc = hiddbgSetHdlsState(g_handle, &state);
+    logResult("set HDLS state", rc);
+    return rc;
+}
+
+static InputPlatformResult applyState(uint32_t buttons, uint8_t left, uint8_t right,
+                                      char* message, size_t message_size) {
+    if (!g_device_ready) {
+        if (message != NULL && message_size > 0) {
+            snprintf(message, message_size, "The virtual controller is not connected.");
+        }
+        return InputPlatform_Failed;
+    }
+    const Result rc = sendState(buttons, left, right);
     if (R_FAILED(rc)) {
-        logResult("set HDLS state", rc);
         setError(message, message_size, "Applying the input", rc);
         return InputPlatform_Failed;
     }
     return InputPlatform_Ok;
 }
 
-InputPlatformResult platformInputEnsureConnected(char* message, size_t message_size) {
-    if (g_device_ready) {
+/* Sends the neutral state to learn whether HID still has the controller.
+ * Releases everything if it does not. */
+static InputPlatformResult checkAttached(char* message, size_t message_size) {
+    const Result rc = sendState(0, INPUT_STICK_NONE, INPUT_STICK_NONE);
+    if (R_SUCCEEDED(rc)) {
         return InputPlatform_Ok;
     }
+    setError(message, message_size, "Applying the input", rc);
+    const bool removed = R_VALUE(rc) == INPUT_RESULT_NOT_ATTACHED;
+    if (removed) {
+        g_device_ready = false;
+    }
+    releaseResources(!removed);
+    return removed ? InputPlatform_Refused : InputPlatform_Failed;
+}
+
+static InputPlatformResult attachController(char* message, size_t message_size) {
     memset(g_work_buffer, 0, sizeof(g_work_buffer));
     Result rc = hiddbgInitialize();
     if (R_FAILED(rc)) {
@@ -158,16 +183,66 @@ InputPlatformResult platformInputEnsureConnected(char* message, size_t message_s
     g_handle = handle;
     g_device_ready = true;
 
-    const InputPlatformResult neutral =
-        applyState(0, INPUT_STICK_NONE, INPUT_STICK_NONE, message, message_size);
+    const InputPlatformResult neutral = checkAttached(message, message_size);
     if (neutral != InputPlatform_Ok) {
-        releaseResources(true);
         return neutral;
     }
-    // Give HID a few frames to publish the new controller before its first input.
+    /* HID needs a few frames to publish the controller, or to remove it if the
+     * application has no slot for it: attaching succeeds in both cases. */
     platformSleepMs(INPUT_ATTACH_SETTLE_MS);
-    logLine("input: virtual controller connected");
-    return InputPlatform_Ok;
+    const InputPlatformResult settled = checkAttached(message, message_size);
+    if (settled == InputPlatform_Ok) {
+        logLine("input: virtual controller connected");
+    }
+    return settled;
+}
+
+/* Returns whether at least one controller was turned off. Joy-Con used as a
+ * pair count as two. Joy-Con attached to the console are not player 1. */
+static bool turnOffPlayerOne(void) {
+    Result rc = hidsysInitialize();
+    if (R_FAILED(rc)) {
+        logResult("initialize hid:sys", rc);
+        return false;
+    }
+    HidsysUniquePadId pads[INPUT_PLAYER_PADS_MAX];
+    memset(pads, 0, sizeof(pads));
+    s32 count = 0;
+    rc = hidsysGetUniquePadsFromNpad(HidNpadIdType_No1, pads, INPUT_PLAYER_PADS_MAX, &count);
+    logResult("list player 1 controllers", rc);
+    if (R_FAILED(rc)) {
+        count = 0;
+    }
+    bool turned_off = false;
+    for (s32 i = 0; i < count && i < INPUT_PLAYER_PADS_MAX; i++) {
+        rc = hidsysDisconnectUniquePad(pads[i]);
+        logResult("turn off player 1 controller", rc);
+        turned_off = turned_off || R_SUCCEEDED(rc);
+    }
+    hidsysExit();
+    logLine("input: player 1 controllers=%d turned_off=%d", (int)count, turned_off ? 1 : 0);
+    return turned_off;
+}
+
+InputPlatformResult platformInputEnsureConnected(bool* out_turned_off, char* message,
+                                                 size_t message_size) {
+    *out_turned_off = false;
+    /* An application started since the last command may have removed the
+     * controller. */
+    if (g_device_ready && checkAttached(message, message_size) == InputPlatform_Ok) {
+        return InputPlatform_Ok;
+    }
+    InputPlatformResult result = attachController(message, message_size);
+    if (result != InputPlatform_Refused || !turnOffPlayerOne()) {
+        return result;
+    }
+    *out_turned_off = true;
+    /* The slot is only free once the controller has really disconnected. */
+    for (int i = 0; i < INPUT_RETRY_COUNT && result == InputPlatform_Refused; i++) {
+        platformSleepMs(INPUT_RETRY_DELAY_MS);
+        result = attachController(message, message_size);
+    }
+    return result;
 }
 
 InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t right,

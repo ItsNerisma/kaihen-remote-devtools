@@ -72,6 +72,14 @@ khtools input disconnect
 
 It also disconnects when the plugin exits.
 
+## When an application accepts one player only
+
+Some applications accept a single controller. If yours is already connected, the console refuses the virtual one. `khtools` then turns off player 1's controller, takes its place and tells you. It never does so when the virtual controller is accepted.
+
+To use your own controller again, run `khtools input disconnect`, then press one of its buttons. While the virtual controller is connected, the application refuses yours.
+
+If the virtual controller is still refused, the command fails with `input_refused` and sends no input. Turn your controller off yourself, then try again.
+
 ## Limits
 
 | Limit | Value |

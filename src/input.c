@@ -156,11 +156,22 @@ static bool waitUntil(uint64_t deadline_ms) {
 
 static void runSequence(Connection* connection, size_t size, uint32_t total_ms) {
     char message[128];
+    bool turned_off = false;
     const InputPlatformResult connect_result =
-        platformInputEnsureConnected(message, sizeof(message));
+        platformInputEnsureConnected(&turned_off, message, sizeof(message));
     if (connect_result == InputPlatform_Unavailable) {
         connectionSendError(connection, "503 Service Unavailable", "input_unavailable",
                             "Virtual controller unavailable on this console.");
+        return;
+    }
+    if (connect_result == InputPlatform_Refused) {
+        logLine("input: no free player slot turned_off=%d", turned_off ? 1 : 0);
+        connectionSendError(connection, "409 Conflict", "input_refused",
+                            turned_off
+                                ? "The application refused the virtual controller, even after "
+                                  "player 1's controller was turned off."
+                                : "The application refused the virtual controller, and player 1's "
+                                  "controller could not be turned off. Turn it off, then try again.");
         return;
     }
     if (connect_result != InputPlatform_Ok) {
@@ -223,11 +234,13 @@ static void runSequence(Connection* connection, size_t size, uint32_t total_ms) 
     }
 
     const uint64_t elapsed_ms = platformNowMs() - start_ms;
-    char body[160];
+    char body[200];
     const int length = snprintf(body, sizeof(body),
                                 "{\"ok\":true,\"steps\":%zu,\"durationMs\":%u,"
-                                "\"elapsedMs\":%" PRIu64 ",\"connected\":true}",
-                                size / INPUT_STATE_BYTES, (unsigned)total_ms, elapsed_ms);
+                                "\"elapsedMs\":%" PRIu64 ",\"connected\":true,"
+                                "\"controllerTurnedOff\":%s}",
+                                size / INPUT_STATE_BYTES, (unsigned)total_ms, elapsed_ms,
+                                turned_off ? "true" : "false");
     logLine("input: sequence steps=%zu duration_ms=%u elapsed_ms=%" PRIu64,
             size / INPUT_STATE_BYTES, (unsigned)total_ms, elapsed_ms);
     if (length > 0 && (size_t)length < sizeof(body)) {

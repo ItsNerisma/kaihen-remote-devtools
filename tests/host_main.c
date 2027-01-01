@@ -305,11 +305,24 @@ static void appendInputTrace(const char* line) {
     fclose(file);
 }
 
-InputPlatformResult platformInputEnsureConnected(char* message, size_t message_size) {
+/* "player-one" on the SD card stands for a controller that leaves no free slot,
+ * and "player-one-stays" for one that cannot be turned off. */
+InputPlatformResult platformInputEnsureConnected(bool* out_turned_off, char* message,
+                                                 size_t message_size) {
     char path[4096];
+    *out_turned_off = false;
     if (access(hostPath(path, "/no-input"), F_OK) == 0) {
         snprintf(message, message_size, "Opening the HID debug service failed (0x1)");
         return InputPlatform_Unavailable;
+    }
+    if (access(hostPath(path, "/player-one-stays"), F_OK) == 0) {
+        g_input_connected = false;
+        return InputPlatform_Refused;
+    }
+    if (unlink(hostPath(path, "/player-one")) == 0) {
+        g_input_connected = false;
+        *out_turned_off = true;
+        appendInputTrace("turn off player 1\n");
     }
     if (!g_input_connected) {
         g_input_connected = true;

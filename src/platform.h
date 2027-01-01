@@ -167,10 +167,15 @@ bool platformCaptureScreen(void* out, size_t capacity, size_t* out_size,
 typedef enum {
     InputPlatform_Ok,
     InputPlatform_Unavailable,
+    InputPlatform_Refused, /* the application has no free player slot */
     InputPlatform_Failed,
 } InputPlatformResult;
 
-InputPlatformResult platformInputEnsureConnected(char* message, size_t message_size);
+/* If the application refuses the virtual controller, turns off player 1's
+ * controllers and tries again. *out_turned_off tells whether any was turned
+ * off, even when the result is an error. */
+InputPlatformResult platformInputEnsureConnected(bool* out_turned_off, char* message,
+                                                 size_t message_size);
 InputPlatformResult platformInputApply(uint32_t buttons, uint8_t left, uint8_t right,
                                        char* message, size_t message_size);
 bool platformInputIsConnected(void);
